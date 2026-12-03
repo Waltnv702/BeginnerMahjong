@@ -1,0 +1,630 @@
+{
+const $ = s => document.getElementById(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const LS = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} },
+};
+const HOSTED = !!window.MJ_HOSTED;
+const AI_DELAY = 900, CLAIM_AI_DELAY = 650, TAKEOVER_MS = 20000, SLOW_CLAIM_MS = 25000;
+let confirmAsk = null; // {kind, n, at}
+
+// ---------- tiles ----------
+function face(t) {
+  if (t === 'J') return '<span class="jk">JOKER</span>';
+  if (t === 'F') return '<span class="gl fl">✿</span><span class="lb">Flower</span>';
+  if (t === 'R') return '<span class="gl red">中</span><span class="lb">Red</span>';
+  if (t === 'G') return '<span class="gl grn">發</span><span class="lb">Green</span>';
+  if (t === '0') return '<span class="soap">0</span><span class="lb">Soap</span>';
+  if ('NEWS'.includes(t)) return `<span class="gl wd">${t}</span><span class="lb">${MJ.tileName(t)}</span>`;
+  const s = t[0];
+  return `<span class="num ${s}">${t[1]}</span><span class="lb ${s}">${{ b: 'Bam', c: 'Crak', d: 'Dot' }[s]}</span>`;
+}
+const tile = (t, cls = '') => /^([bcd][1-9]|[NEWSRGFJ0])$/.test(t) ? `<span class="t ${cls} ${t === 'J' ? 'J' : ''}" title="${MJ.tileName(t)}">${face(t)}</span>` : '';
+
+// ---------- toast ----------
+let toastT;
+function toast(msg) { const el = $('toast'); el.textContent = msg; el.classList.remove('hide'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.add('hide'), 3200); }
+
+// ---------- crypto: each player's tiles are encrypted for that player only ----------
+const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const Cx = { kp: null, pk: null, keys: new Map() };
+const cryptoReady = (async () => {
+  try {
+    Cx.kp = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveKey']);
+    Cx.pk = b64(await crypto.subtle.exportKey('raw', Cx.kp.publicKey));
+  } catch (e) { Cx.kp = null; Cx.pk = null; }
+})();
+function keyFor(pk) {
+  if (!Cx.kp || !pk) return Promise.resolve(null);
+  if (!Cx.keys.has(pk)) Cx.keys.set(pk, (async () => {
+    const pub = await crypto.subtle.importKey('raw', unb64(pk), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+    return crypto.subtle.deriveKey({ name: 'ECDH', public: pub }, Cx.kp.privateKey, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  })().catch(() => null));
+  return Cx.keys.get(pk);
+}
+async function seal(pk, obj) {
+  const k = await keyFor(pk), txt = JSON.stringify(obj);
+  if (!k) return { p: txt };
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  return { i: b64(iv), c: b64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(txt))) };
+}
+async function unseal(pk, box) {
+  if (!box || typeof box !== 'object') return null;
+  try {
+    if (typeof box.p === 'string') return JSON.parse(box.p);
+    const k = await keyFor(pk); if (!k) return null;
+    return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(box.i) }, k, unb64(box.c))));
+  } catch (e) { return null; }
+}
+
+// ---------- state ----------
+let mode = null;      // 'solo' | 'host' | 'guest'
+let G = null;         // authoritative game (solo/host)
+let V = null;         // what this screen shows
+let me = 0;           // my seat (-1 = watching)
+let sel = [];         // selected hand indexes
+let answered = null;  // claim I already answered (discard count)
+let helper = !!LS.get('mj.helper');
+let pinned = null;
+let humans = 1;
+const Net = { room: null, r: null, code: null, myPeer: null, hostPeer: null, hostPk: null, hostSt: null, actN: 0, seen: {}, queue: Promise.resolve(), avail: null };
+
+// ---------- start screen ----------
+$('fan').innerHTML = ['b2', '0', 'd2', 'c6', 'J', 'F', 'R'].map((t, i) => tile(t).replace('class="t', `style="--r:${(i - 3) * 5}deg;--y:${Math.abs(i - 3) * 3}px" class="t`)).join('');
+$('nm').value = LS.get('mj.name') || '';
+function setHumans(h) {
+  humans = h;
+  for (const b of $('seg').children) b.setAttribute('aria-pressed', String(+b.dataset.h === h));
+  const c = 4 - h;
+  $('mix').textContent = h === 1 ? 'You plus 3 computer players.' : `You, ${h - 1} friend${h > 2 ? 's' : ''} online${c ? ` and ${c} computer player${c > 1 ? 's' : ''}` : ''}.`;
+  $('goBtn').textContent = h === 1 ? 'Deal me in' : 'Open a table';
+}
+$('seg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setHumans(+b.dataset.h); });
+const myName = () => ($('nm').value.trim() || 'You').slice(0, 16);
+$('goBtn').addEventListener('click', () => {
+  LS.set('mj.name', $('nm').value.trim());
+  if (humans === 1) startSolo(); else openTable();
+});
+$('joinBtn').addEventListener('click', () => {
+  LS.set('mj.name', $('nm').value.trim());
+  const code = $('codeIn').value.trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9_.-]{0,47}$/.test(code)) return toast('Enter the table code your host gave you.');
+  joinTable(code);
+});
+$('codeIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('joinBtn').click(); });
+const saved = LS.get('mj.save');
+if (saved && saved.G && saved.G.phase !== 'lobby') {
+  $('resumeBtn').classList.remove('hide');
+  $('resumeBtn').textContent = saved.mode === 'host' ? `Resume table ${saved.code}` : 'Resume game';
+  $('resumeBtn').addEventListener('click', () => resume(saved));
+}
+const lastJoin = LS.get('mj.join'); if (lastJoin) $('codeIn').value = lastJoin;
+if (/^#mj-[a-z0-9]{4}$/.test(location.hash)) { $('codeIn').value = location.hash.slice(1); $('netNote').scrollIntoView && setTimeout(() => $('joinBtn').focus(), 300); }
+$('lobCopy').addEventListener('click', async () => {
+  const link = location.origin + location.pathname + '#' + Net.code;
+  try { await navigator.clipboard.writeText(link); toast('Invite link copied: ' + link); } catch (e) { toast('Copy this link: ' + link); }
+});
+
+// online availability
+(async () => {
+  try { Net.room = window.claude && window.claude.use ? await window.claude.use('room') : null; } catch (e) { Net.room = null; }
+  Net.avail = !!Net.room;
+  const n = $('netNote');
+  if (Net.avail) { n.textContent = HOSTED ? 'Online play is on. Open a table and send friends the invite link.' : 'Online play is on. Friends need this page shared with them and must be signed in to Claude.'; n.classList.remove('warn'); }
+  else { n.textContent = HOSTED ? 'Online play isn’t set up yet (add your Supabase details to config.js), so only solo games work.' : 'Online play isn’t available in this view, so only solo games work here. Open the shared page while signed in to play with friends.'; n.classList.add('warn'); }
+})();
+setTimeout(() => { if (Net.avail === null) { Net.avail = false; $('netNote').textContent = 'Online play didn’t connect, so only solo games work here.'; $('netNote').classList.add('warn'); } }, 11000);
+
+// ---------- seats ----------
+const COMP = ['Computer 1', 'Computer 2', 'Computer 3'];
+function makeSeats(h) {
+  const seats = [{ name: myName(), kind: 'h', peer: 'local' }];
+  let c = 0;
+  for (let i = 1; i < 4; i++) seats.push(i < h ? { name: 'Open seat', kind: 'h', peer: null, open: true } : { name: COMP[c++], kind: 'ai' });
+  return seats;
+}
+const aiCtl = s => {
+  const x = G.seats[s];
+  if (x.kind === 'ai' || x.auto) return true;
+  return mode === 'host' && s !== 0 && !x.peer && Date.now() - (x.offAt || 0) > TAKEOVER_MS;
+};
+
+function startSolo() {
+  mode = 'solo'; me = 0;
+  G = MJ.newMatch(makeSeats(1));
+  MJ.startHand(G); changed();
+  showGame();
+}
+async function openTable() {
+  if (!Net.avail) return toast('Online play isn’t available in this view. Try a solo game.');
+  mode = 'host'; me = 0;
+  Net.code = 'mj-' + Array.from(crypto.getRandomValues(new Uint8Array(4)), b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
+  G = MJ.newMatch(makeSeats(humans));
+  await hostConnect();
+  showLobby(); changed();
+}
+async function hostConnect() {
+  await cryptoReady;
+  try { Net.r = await Net.room.join(Net.code); } catch (e) { toast('Could not open the table online.'); return; }
+  Net.r.onPeers(onHostPeers, () => toast('Lost the connection to your friends.'));
+  broadcast();
+}
+async function joinTable(code) {
+  if (!Net.avail) return toast('Online play isn’t available in this view.');
+  await cryptoReady;
+  mode = 'guest'; me = -1; Net.code = code; LS.set('mj.join', code);
+  try { Net.r = await Net.room.join(code); } catch (e) { mode = null; return toast('Could not reach that table.'); }
+  Net.r.presence({ role: 'player', code, pk: Cx.pk, name: myName() });
+  Net.r.onPeers(onGuestPeers, () => toast('Lost the connection to the table.'));
+  showLobby();
+  renderLobbyGuest();
+}
+async function resume(s) {
+  G = s.G; mode = s.mode; me = 0;
+  for (let i = 1; i < 4; i++) if (G.seats[i].kind === 'h') { G.seats[i].peer = null; G.seats[i].offAt = Date.now(); }
+  if (mode === 'host') {
+    if (!Net.avail) { mode = 'solo'; toast('Online play is off here, so computers will play your friends’ seats.'); for (let i = 1; i < 4; i++) G.seats[i].auto = true; }
+    else { Net.code = s.code; await hostConnect(); }
+  }
+  showGame(); changed();
+}
+
+// ---------- host networking ----------
+function onHostPeers(ch) {
+  const peers = ch.peers;
+  const mine = peers.find(p => p.sameTab); if (mine) Net.myPeer = mine.peer;
+  let dirty = false;
+  for (const p of ch.left) for (const x of G.seats) if (x.peer === p.peer) { x.peer = null; x.offAt = Date.now(); dirty = true; if (G.phase !== 'lobby') toastLog(`${x.name} disconnected.`); }
+  for (const p of peers) {
+    if (p.sameTab) continue;
+    const pr = p.presence || {};
+    if (pr.role !== 'player' || pr.code !== Net.code) continue;
+    let s = G.seats.findIndex(x => x.peer === p.peer);
+    if (s < 0) {
+      const name = String(pr.name || 'Player').slice(0, 16);
+      const free = G.seats.map((x, i) => i).filter(i => i > 0 && G.seats[i].kind === 'h' && !G.seats[i].peer);
+      s = free.find(i => G.seats[i].name === name);
+      if (s === undefined) s = free[0];
+      if (s === undefined) continue; // table full: they watch
+      Object.assign(G.seats[s], { peer: p.peer, name, open: false, offAt: 0, auto: false });
+      Net.seen[p.peer] = (pr.act && pr.act.n) || 0;
+      dirty = true;
+      if (G.phase !== 'lobby') toastLog(`${name} sat down.`);
+    }
+    G.seats[s].pk = typeof pr.pk === 'string' ? pr.pk : null;
+    const a = pr.act;
+    if (a && typeof a.n === 'number' && a.n > (Net.seen[p.peer] || 0)) {
+      Net.seen[p.peer] = a.n;
+      const seat = s, pk = G.seats[s].pk;
+      Net.queue = Net.queue.then(async () => {
+        const action = await unseal(pk, a);
+        if (action && G.seats[seat].peer === p.peer) doAct(seat, action);
+      });
+    }
+  }
+  if (dirty) { changed(); if (G.phase === 'lobby') renderLobbyHost(); }
+}
+function toastLog(m) { G.log.push(m); if (G.log.length > 6) G.log.shift(); }
+let bcPending = false;
+function broadcast() {
+  if (mode !== 'host' || !Net.r || bcPending) return;
+  bcPending = true;
+  queueMicrotask(async () => {
+    bcPending = false;
+    const st = pub(), sec = {};
+    for (let s = 1; s < 4; s++) { const x = G.seats[s]; if (x.kind === 'h' && x.peer && x.pk && G.hands) sec[s] = await seal(x.pk, priv(s)); }
+    try { await Net.r.presence({ role: 'host', code: Net.code, pk: Cx.pk, st, sec }); }
+    catch (e) { st.lg = st.lg.slice(-2); try { await Net.r.presence({ role: 'host', code: Net.code, pk: Cx.pk, st, sec }); } catch (e2) {} }
+  });
+}
+
+// ---------- guest networking ----------
+let lastHostObj = null;
+function onGuestPeers(ch) {
+  const mine = ch.peers.find(p => p.sameTab); if (mine) Net.myPeer = mine.peer;
+  const hosts = ch.peers.filter(p => !p.isMe && p.presence && p.presence.role === 'host' && p.presence.code === Net.code);
+  const host = hosts.find(p => p.peer === Net.hostPeer) || hosts[0];
+  if (!host) { Net.hostSt = null; renderLobbyGuest('Waiting for the host to open this table…'); if (V) { V.hostGone = true; renderGame(); } return; }
+  Net.hostPeer = host.peer;
+  if (host.presence === lastHostObj) return;
+  lastHostObj = host.presence;
+  const pr = host.presence, st = pr.st;
+  if (!st || !Array.isArray(st.se)) return;
+  Net.hostPk = pr.pk;
+  me = st.se.findIndex(x => x.p && x.p === Net.myPeer);
+  if (me >= 0 && Net.prefSent !== helper + ':' + me) { Net.prefSent = helper + ':' + me; guestSend({ type: 'pref', slow: helper }); }
+  Net.queue = Net.queue.then(async () => {
+    const pv = me >= 0 && pr.sec ? await unseal(pr.pk, pr.sec[me]) : null;
+    if (pr !== lastHostObj) return;
+    applyView(st, pv, Date.now());
+  });
+}
+async function guestSend(a) {
+  if (!Net.r) return;
+  Net.actN = Math.max(Net.actN + 1, Date.now());
+  const box = await seal(Net.hostPk, a);
+  try { await Net.r.presence({ act: { n: Net.actN, ...box } }); } catch (e) { toast('Could not send that move.'); }
+}
+
+// ---------- views ----------
+function pub() {
+  const now = Date.now(), live = G.phase === 'charleston' || G.phase === 'play' || G.phase === 'over';
+  return {
+    ph: G.phase, hn: G.handNo, dl: G.dealer, tn: G.turn, sg: G.stage, wl: G.wall ? G.wall.length : 0, sc: G.scores,
+    se: G.seats.map((x, i) => ({
+      n: x.name, k: x.kind, p: x.peer || null, on: x.kind === 'ai' || !!x.peer, o: !!x.open,
+      c: live ? G.hands[i].length : 0, x: live ? G.exps[i].map(e => e.tiles) : [], d: live ? G.dead[i] : false,
+      ps: G.phase === 'charleston' ? !!G.ch.sel[i] : false, ai: G.phase !== 'lobby' && aiCtl(i),
+    })),
+    ds: live ? G.disc.map(d => d.t + d.s).join(',') : '',
+    cl: G.stage === 'claim' && G.claim ? { t: G.claim.tile, f: G.claim.from, r: Math.max(0, G.claim.until - now) } : null,
+    cr: G.ch ? G.ch.round : 0, lg: G.log.slice(), rs: G.result || null, code: Net.code || null,
+  };
+}
+function priv(s) {
+  if (!G.hands) return {};
+  const showGot = G.phase === 'charleston' || (G.phase === 'play' && G.disc.length < 1);
+  return { h: G.hands[s], dr: G.drawn ? G.drawn[s] : null, gt: showGot && G.ch && G.ch.got ? G.ch.got[s] : null, er: G.err && G.err[s], un: G.undo && G.undo.seat === s ? G.undo.label : null };
+}
+function applyView(st, pv, at) {
+  const prevKey = V ? V.key : null;
+  V = { ...st, me, hand: pv && Array.isArray(pv.h) ? pv.h.filter(t => typeof t === 'string') : [], drawn: pv && pv.dr, got: pv && Array.isArray(pv.gt) ? pv.gt : null, undo: pv && typeof pv.un === 'string' ? pv.un : null };
+  V.disc = st.ds ? st.ds.split(',').map(x => ({ t: x.slice(0, -1), s: +x.slice(-1) })) : [];
+  V.clUntil = st.cl ? at + st.cl.r : 0;
+  V.key = [st.ph, st.hn, st.tn, st.sg, V.disc.length, V.hand.join('')].join('|');
+  if (V.key !== prevKey) sel = [];
+  if (pv && pv.er && pv.er.n !== (applyView.lastErr || 0)) { applyView.lastErr = pv.er.n; toast(pv.er.m); }
+  if (st.ph === 'lobby') { showLobby(); mode === 'host' ? renderLobbyHost() : renderLobbyGuest(); }
+  else { showGame(); renderGame(); }
+}
+
+// ---------- applying moves ----------
+function doAct(s, a) {
+  if (!G || !a || typeof a.type !== 'string') return;
+  if (a.type === 'pref') { G.seats[s].slow = !!a.slow; if (!a.slow && G.undo && G.undo.seat === s) G.undo = null; return; }
+  if (a.type === 'next') { if (s === 0 && G.phase === 'over') { MJ.nextHand(G); changed(); } return; }
+  if (a.type === 'undo') return undoMove(s);
+  const x = G.seats[s], human = x.kind === 'h' && !aiCtl(s);
+  if (human && G.undo && G.undo.seat !== s) G.undo = null; // another real player moved: no rewinding their turn
+  let snap = null;
+  if (human && x.slow && UNDOABLE[a.type]) { const { undo, ...rest } = G; snap = structuredClone(rest); }
+  const err = MJ.act(G, s, a, Date.now());
+  if (err) {
+    if (s === me && mode !== 'guest') toast(err);
+    else { G.err = G.err || {}; G.err[s] = { n: Date.now(), m: err }; }
+  } else if (snap) G.undo = { seat: s, snap, discLen: snap.disc ? snap.disc.length : 0, label: undoLabel(a) };
+  changed();
+}
+const UNDOABLE = { discard: 1, call: 1, nocall: 1, swap: 1, pass: 1 };
+function undoLabel(a) {
+  if (a.type === 'discard') return 'Undo discard (' + MJ.tileName(a.tile) + ')';
+  if (a.type === 'call') return 'Undo ' + ({ 3: 'pung', 4: 'kong', 5: 'quint', 6: 'sextet' }[a.n] || 'set') + ' call';
+  if (a.type === 'nocall') return 'Undo pass';
+  if (a.type === 'swap') return 'Undo joker swap';
+  return 'Undo Charleston pass';
+}
+function undoMove(s) {
+  const u = G.undo;
+  if (!u || u.seat !== s || !G.seats[s].slow) {
+    const m = 'There’s nothing to undo now: the next player has already discarded.';
+    if (s === me && mode !== 'guest') toast(m); else { G.err = G.err || {}; G.err[s] = { n: Date.now(), m }; }
+    return changed();
+  }
+  const seats = G.seats;
+  G = u.snap; G.seats = seats; G.undo = null; G.sig = null; G.err = null;
+  if (G.stage === 'claim' && G.claim) { G.claim.until = Date.now() + MJ.CLAIM_MS; G.claim.ext = false; }
+  toastLog(`${seats[s].name} took back a move.`);
+  changed();
+}
+function send(a) { if (mode === 'guest') guestSend(a); else doAct(me, a); }
+function changed() {
+  if (!G) return;
+  const sig = [G.phase, G.stage, G.turn, G.disc ? G.disc.length : 0, G.handNo, G.ch ? G.ch.round : 0].join('|');
+  if (sig !== G.sig) { G.sig = sig; G.stAt = Date.now(); }
+  G.seats[0].slow = helper;
+  if (G.undo) { const u = G.undo; if (G.handNo !== u.snap.handNo || !G.seats[u.seat].slow || (G.disc || []).slice(u.discLen).some(d => d.s !== u.seat)) G.undo = null; }
+  if (G.stage === 'claim' && G.claim && !G.claim.ext) {
+    G.claim.ext = true;
+    if (G.claim.elig.some(k => G.seats[k].kind === 'h' && G.seats[k].slow && !aiCtl(k))) G.claim.until = Math.max(G.claim.until, Date.now() + SLOW_CLAIM_MS);
+  }
+  applyView(pub(), priv(0), Date.now());
+  broadcast();
+  if (G.phase !== 'lobby') LS.set('mj.save', { mode, code: Net.code, G });
+}
+setInterval(() => {
+  if (!G || mode === 'guest' || G.phase === 'lobby' || G.phase === 'over') return;
+  const now = Date.now(), before = G.sig;
+  let did = false;
+  if (G.phase === 'charleston') {
+    if (now - G.stAt > 600) for (let s = 0; s < 4; s++) if (aiCtl(s) && !G.ch.sel[s]) { MJ.act(G, s, MJ.aiAction(G, s), now); did = true; }
+  } else if (G.stage === 'discard') {
+    if (aiCtl(G.turn) && now - G.stAt > AI_DELAY) { const a = MJ.aiAction(G, G.turn); if (a) { MJ.act(G, G.turn, a, now); did = true; } }
+  } else if (G.stage === 'claim') {
+    if (now - G.stAt > CLAIM_AI_DELAY) {
+      for (const s of G.claim.elig) if (aiCtl(s) && G.claim.resp[s] === undefined) { const a = MJ.aiAction(G, s); if (a) { MJ.act(G, s, a, now); did = true; } if (!G.claim) break; }
+      if (G.claim) MJ.maybeResolve(G, now);
+    }
+  }
+  if (did || G.sig !== before || [G.phase, G.stage, G.turn, G.disc.length, G.handNo, G.ch ? G.ch.round : 0].join('|') !== before) changed();
+}, 200);
+
+// ---------- screens ----------
+function showLobby() { $('startScr').classList.remove('hide'); $('gameScr').classList.add('hide'); $('startCard').classList.add('hide'); $('lobbyCard').classList.remove('hide'); }
+function showGame() { $('startScr').classList.add('hide'); $('gameScr').classList.remove('hide'); }
+function showStart() { $('startScr').classList.remove('hide'); $('gameScr').classList.add('hide'); $('startCard').classList.remove('hide'); $('lobbyCard').classList.add('hide'); }
+
+function renderLobbyHost() {
+  $('lobT').textContent = 'Your table is open';
+  $('lobS').textContent = HOSTED ? 'Send friends the invite link, or have them open this site, enter the code and press Join.' : 'Share this page with your friends (they need to be signed in). They enter this code and press Join.';
+  $('lobCopy').classList.toggle('hide', !HOSTED);
+  $('lobCode').textContent = Net.code;
+  $('lobSeats').innerHTML = G.seats.map((x, i) => `<div class="seat"><b>${esc(x.kind === 'ai' ? x.name : x.open && !x.peer ? 'Waiting for a friend…' : x.name)}</b><span>${i === 0 ? 'You · host' : x.kind === 'ai' ? 'Computer' : x.peer ? 'Joined' : 'Open'}</span></div>`).join('');
+  const waiting = G.seats.some(x => x.kind === 'h' && !x.peer);
+  $('lobStart').disabled = waiting;
+  $('lobStart').textContent = waiting ? 'Waiting for players' : 'Start game';
+  $('lobBtns').classList.remove('hide');
+  $('lobFill').classList.toggle('hide', !waiting);
+  $('lobNote').textContent = 'Keep this page open while you play: the game runs from your browser.';
+}
+function renderLobbyGuest(msg) {
+  if (mode !== 'guest') return;
+  $('lobT').textContent = 'Joining ' + Net.code;
+  $('lobCode').textContent = Net.code;
+  $('lobBtns').classList.add('hide');
+  if (V && V.ph === 'lobby') {
+    $('lobS').textContent = me >= 0 ? 'You have a seat. Waiting for the host to start.' : 'The table is full, so you are watching.';
+    $('lobSeats').innerHTML = V.se.map((x, i) => `<div class="seat"><b>${esc(x.k === 'ai' ? x.n : x.o && !x.p ? 'Waiting for a friend…' : x.n)}</b><span>${i === me ? 'You' : i === 0 ? 'Host' : x.k === 'ai' ? 'Computer' : x.p ? 'Joined' : 'Open'}</span></div>`).join('');
+  } else { $('lobS').textContent = msg || 'Looking for the host…'; $('lobSeats').innerHTML = ''; }
+  $('lobNote').textContent = '';
+}
+$('lobStart').addEventListener('click', () => { if (G.seats.some(x => x.kind === 'h' && !x.peer)) return; MJ.startHand(G); changed(); showGame(); });
+$('lobFill').addEventListener('click', () => {
+  let c = G.seats.filter(x => x.kind === 'ai').length;
+  for (const x of G.seats) if (x.kind === 'h' && !x.peer) Object.assign(x, { kind: 'ai', name: COMP[c++] || 'Computer', open: false });
+  MJ.startHand(G); changed(); showGame();
+});
+function leave() {
+  if (Net.r) { try { Net.r.leave(); } catch (e) {} Net.r = null; }
+  mode = null; G = null; V = null; lastHostObj = null; Net.hostPeer = null;
+  showStart();
+}
+$('lobLeave').addEventListener('click', leave);
+let leaveArm = 0;
+$('leaveBtn').addEventListener('click', () => {
+  if (Date.now() - leaveArm < 3000) { if (mode !== 'guest' && G && G.phase === 'over') LS.del('mj.save'); leave(); return; }
+  leaveArm = Date.now(); toast(mode === 'host' ? 'Press Leave again to close the table for everyone.' : 'Press Leave again to leave the table.');
+});
+$('cardBtn').addEventListener('click', () => $('cardWrap').scrollIntoView({ behavior: 'smooth' }));
+
+// ---------- game render ----------
+const wind = (v, s) => MJ.SEAT_WIND[(s - v.dl + 4) % 4];
+function pseudoG(v) {
+  const hands = []; hands[v.me] = v.hand;
+  return { dead: v.se.map(x => x.d), hands, exps: v.se.map(x => (x.x || []).map(tl => ({ t: tl.find(y => y !== 'J') || 'J', tiles: tl }))) };
+}
+function renderGame() {
+  const v = V; if (!v || v.ph === 'lobby') return;
+  const seatMe = v.me >= 0 ? v.me : 0;
+  $('cCode').textContent = v.code ? 'Table ' + v.code : 'Solo game';
+  $('cCode').classList.toggle('hide', false);
+  $('cHand').textContent = `Hand ${v.hn}`;
+  $('cWall').textContent = `${v.wl} tiles in wall`;
+  // opponents: left, across, right
+  $('opps').innerHTML = [3, 2, 1].map(k => {
+    const s = (seatMe + k) % 4, x = v.se[s];
+    const tags = [];
+    if (v.ph === 'play' && v.tn === s && v.sg === 'discard') tags.push('<span class="tag gold">Their turn</span>');
+    if (v.ph === 'charleston') tags.push(x.ps ? '<span class="tag">Passed</span>' : '<span class="tag">Choosing</span>');
+    if (x.d) tags.push('<span class="tag red">Dead hand</span>');
+    if (x.k === 'h' && !x.on) tags.push(`<span class="tag red">${x.ai ? 'Offline · computer playing' : 'Offline'}</span>`);
+    const reveal = v.ph === 'over' && v.rs && v.rs.w === s;
+    return `<div class="op ${v.tn === s && v.ph === 'play' ? 'turn' : ''}">
+      <div class="oph"><b>${esc(x.n)}</b><span class="w">${wind(v, s)}${x.k === 'ai' ? ' · computer' : ''}</span><span class="s">${v.sc[s]} pts</span></div>
+      ${tags.length ? `<div class="row" style="gap:4px">${tags.join('')}</div>` : ''}
+      ${reveal ? `<div class="exr"><span class="ex">${v.rs.tiles.map(t => tile(t, 'sm')).join('')}</span></div>` : `<div class="backs" aria-label="${x.c} tiles">${'<i class="bk"></i>'.repeat(x.c)}</div>`}
+      ${x.x.length ? `<div class="exr">${x.x.map(e => `<span class="ex">${e.map(t => tile(t, 'sm')).join('')}</span>`).join('')}</div>` : ''}
+    </div>`;
+  }).join('');
+  // discards
+  $('pool').innerHTML = v.disc.length ? v.disc.map((d, i) => tile(d.t, 'sm' + (i === v.disc.length - 1 ? ' last' : ''))).join('') : '<span style="color:#b9d3cb;font-size:14px">Discards land here.</span>';
+  renderPrompt(v);
+  renderMe(v);
+  $('sco').innerHTML = v.se.map((x, i) => `<div><span>${esc(x.n)}${i === v.me ? ' (you)' : ''} · ${wind(v, i)}</span><span>${v.sc[i]}</span></div>`).join('');
+  $('lg').innerHTML = v.lg.map(l => `<li>${esc(l)}</li>`).join('');
+  renderCard();
+}
+const SETN = { 3: 'Call pung', 4: 'Call kong', 5: 'Call quint', 6: 'Call sextet' };
+const callBtn = (n, tn) => `<button class="pri" data-a="call" data-n="${n}" data-tip="Take the ${tn} and lay it face up with ${n - 1} matching tiles or jokers from your rack (${n} in all). Then you discard.">${SETN[n]}</button>`;
+const passBtn = tn => `<button data-a="nocall" data-tip="Let the ${tn} go. Play moves on to the next player.">Pass</button>`;
+setInterval(() => { const el = document.querySelector('#prompt .secs'); if (el) { const l = Math.max(0, Math.ceil((+el.dataset.until - Date.now()) / 1000)); el.textContent = l + 's left'; } }, 250);
+function renderPrompt(v) {
+  const P = $('prompt'), pg = pseudoG(v), x = v.se;
+  let html = '';
+  if (v.hostGone && mode === 'guest') html = '<p>The host has left. Waiting for them to come back…</p>';
+  else if (v.ph === 'charleston') {
+    const dir = MJ.CH_DIRS[v.cr] || MJ.CH_DIRS[0];
+    const done = v.me >= 0 && x[v.me].ps;
+    html = `<p>Charleston ${v.cr + 1} of 3: ${done ? 'waiting for the others…' : `choose 3 tiles to pass ${dir.name}`}</p>`;
+  } else if (v.ph === 'play') {
+    const last = v.disc[v.disc.length - 1];
+    if (v.sg === 'claim' && v.cl) {
+      const mineDiscard = v.cl.f === v.me;
+      const canMJ = v.me >= 0 && !mineDiscard && !x[v.me].d && MJ.canWinWith(pg, v.me, v.cl.t);
+      const sizes = v.me >= 0 && !mineDiscard ? MJ.callSizes(pg, v.me, v.cl.t) : [];
+      const left = Math.max(0, v.clUntil - Date.now());
+      const iAnswered = answered === v.disc.length;
+      const tn = MJ.tileName(v.cl.t);
+      const ask = confirmAsk && confirmAsk.at === v.disc.length ? confirmAsk : null;
+      if (iAnswered || (!canMJ && !sizes.length)) html = `<p>${esc(x[v.cl.f].n)} discarded ${tn}. Waiting for calls…</p>`;
+      else if (canMJ) {
+        html = `<p class="win">${tn} completes your hand. You can win right now!</p>`;
+        if (ask) html += `<p class="sure">Are you sure? ${ask.kind === 'pass' ? 'Passing' : 'Calling a set'} gives up this win.</p>
+          <button class="gold big" data-a="cmj" data-tip="Take this tile and win the hand.">Mah Jongg!</button>
+          <button data-a="${ask.kind === 'pass' ? 'nocall' : 'call'}" data-n="${ask.n || ''}" data-ok="1" data-tip="Give up the win and carry on.">${ask.kind === 'pass' ? 'Pass anyway' : 'Call it anyway'}</button>`;
+        else html += `<button class="gold big" data-a="cmj" data-tip="Take this tile and win: with it your 14 tiles match a hand on the card.">Mah Jongg!</button>`
+          + sizes.map(n => callBtn(n, tn)).join('') + passBtn(tn);
+      } else {
+        html = `<p>${esc(x[v.cl.f].n)} discarded ${tn}. Want it?</p>` + sizes.map(n => callBtn(n, tn)).join('') + passBtn(tn);
+      }
+      if (!iAnswered && helper && (canMJ || sizes.length)) html += `<div class="why">${canMJ ? '<b>Mah Jongg</b> wins the hand with this tile. ' : ''}${sizes.map(n => `<b>${SETN[n]}</b> takes the ${tn} and lays it face up with ${n - 1} of your matching tiles or jokers; then you discard. `).join('')}<b>Pass</b> lets the tile go.</div>`;
+      html += `<div class="timer"><i style="animation-duration:${left}ms"></i></div><span class="secs" data-until="${v.clUntil}"></span>`;
+    } else if (v.tn === v.me) html = `<p>Your turn: ${v.drawn ? `you drew ${MJ.tileName(v.drawn)}. ` : ''}Pick a tile to discard.</p>`;
+    else html = `<p>${esc(x[v.tn].n)} is thinking${last ? ` · last discard ${MJ.tileName(last.t)}` : ''}…</p>`;
+  } else if (v.ph === 'over' && v.rs) {
+    const r = v.rs;
+    if (r.wall) html = `<div class="res" style="flex:1"><h3>Wall game</h3><p style="margin:0">The tiles ran out before anyone won. No points change hands.</p>${nextBtn()}</div>`;
+    else {
+      const h = MJ.CARD[r.hand];
+      html = `<div class="res" style="flex:1"><h3>${r.w === v.me ? 'Mah Jongg! You win.' : esc(x[r.w].n) + ' wins'}</h3>
+        <p style="margin:0">${esc(h.text)} · ${esc(h.note)} · worth ${h.val}${r.from === null ? ', self-drawn so everyone pays double' : `, on ${esc(x[r.from].n)}'s discard (they pay double)`}.</p>
+        <div class="lay" aria-label="Winning tiles lined up with the card">${(r.groups || []).map(g => `<div class="grp"><span class="lab">${esc(g.l)}${g.e ? '<em>called</em>' : ''}</span><span class="ex">${g.t.map(t => tile(t, 'sm')).join('')}</span></div>`).join('')}</div>
+        <p style="margin:0;font-size:14px;color:var(--mut)">Each group sits under its part of the card's pattern. Gold tiles are jokers standing in for the tile in that group.</p>
+        <div class="pays">${r.pay.map((p, i) => `<div>${esc(x[i].n)}<b>${p > 0 ? '+' : ''}${p}</b></div>`).join('')}</div>${nextBtn()}</div>`;
+    }
+  }
+  P.innerHTML = html;
+}
+const nextBtn = () => mode === 'guest' ? '<p style="margin:0;color:var(--mut);font-size:14px">The host deals the next hand.</p>' : '<div><button class="pri" data-a="next" data-tip="Shuffle and deal a new hand. East moves on unless East won.">Deal next hand</button></div>';
+
+function renderMe(v) {
+  const M = $('me');
+  if (v.me < 0) { M.innerHTML = '<div class="meh"><b>You are watching</b><span class="w">The table is full.</span></div>'; return; }
+  const x = v.se[v.me], pg = pseudoG(v);
+  const myTurn = v.ph === 'play' && v.sg === 'discard' && v.tn === v.me;
+  const ch = v.ph === 'charleston' && !x.ps;
+  const got = v.got ? v.got.slice() : [];
+  let drawnMarked = false;
+  const tiles = v.hand.map((t, i) => {
+    let cls = sel.includes(i) ? 'sel' : '';
+    const gi = got.indexOf(t); if (gi >= 0) { got.splice(gi, 1); cls += ' new'; }
+    else if (myTurn && !drawnMarked && v.drawn === t && v.hand.lastIndexOf(t) === i) { cls += ' new'; drawnMarked = true; }
+    const clickable = myTurn || ch;
+    return clickable ? `<button class="t ${cls} ${t === 'J' ? 'J' : ''}" data-i="${i}" aria-pressed="${sel.includes(i)}" title="${MJ.tileName(t)}">${face(t)}</button>` : tile(t, cls);
+  }).join('');
+  let acts = '';
+  if (ch) acts = `<button class="pri" data-a="pass" ${sel.length === 3 ? '' : 'disabled'} data-tip="Send the 3 selected tiles to the player ${(MJ.CH_DIRS[v.cr] || MJ.CH_DIRS[0]).name === 'across' ? 'across from you' : 'on your ' + (MJ.CH_DIRS[v.cr] || MJ.CH_DIRS[0]).name}. You get 3 back.">Pass ${sel.length}/3 ${(MJ.CH_DIRS[v.cr] || MJ.CH_DIRS[0]).name} →</button>${sel.length ? '<button data-a="clear">Clear</button>' : ''}`;
+  if (myTurn) {
+    const st = sel.length === 1 ? v.hand[sel[0]] : null;
+    const win = !x.d && MJ.canWinWith(pg, v.me);
+    if (win) acts += '<button class="gold big" data-a="mj" data-tip="Declare a win: your 14 tiles match a hand on the card.">Mah Jongg!</button>';
+    const ask = confirmAsk && confirmAsk.kind === 'discard' && confirmAsk.at === v.disc.length;
+    if (win && ask) acts += `<span class="sure">You already have Mah Jongg. Discarding gives it up.</span><button data-a="discard" data-ok="1" data-tip="Give up the win and discard anyway.">Discard anyway</button>`;
+    else acts += `<button class="pri" data-a="discard" ${st && st !== 'J' ? '' : 'disabled'} data-tip="Put this tile in the middle. Another player may call it.">${st === 'J' ? 'Jokers can’t be discarded' : st ? 'Discard ' + MJ.tileName(st) : 'Select a tile to discard'}</button>`;
+    if (st && st !== 'J') {
+      for (let o = 0; o < 4; o++) (v.se[o].x || []).forEach((e, idx) => {
+        if (!acts.includes('data-a="swap"') && e.includes('J') && e.find(y => y !== 'J') === st) acts += `<button data-a="swap" data-o="${o}" data-x="${idx}" data-tip="Trade your ${MJ.tileName(st)} for the joker in that face-up set. The joker comes to your rack.">Swap for ${o === v.me ? 'your' : esc(v.se[o].n) + '’s'} joker</button>`;
+      });
+    }
+  }
+  M.innerHTML = `<div class="meh"><b>${esc(x.n)} (you)</b><span class="tag">${wind(v, v.me)}</span><span class="tag">${v.sc[v.me]} pts</span>${x.d ? '<span class="tag red">Dead hand: you can’t call or win this hand</span>' : ''}${helper && v.undo ? `<button class="hbtn ubtn" data-a="undo" data-tip="Take back your last move. Available until the next player discards.">↶ ${esc(v.undo)}</button>` : ''}${v.ph === 'charleston' || v.ph === 'play' ? `<button class="hbtn${helper && v.undo ? ' nml' : ''}" data-a="helper" aria-pressed="${helper}" data-tip="${helper ? 'Turn off hints and go back to the 8-second call timer.' : 'Show which hands your tiles are closest to, explain the buttons, and give you 25 seconds to call discards.'}">Helper ${helper ? 'on' : 'off'}</button>` : ''}</div>
+    ${x.x.length ? `<div class="exr" aria-label="Your exposed sets">${x.x.map(e => `<span class="ex">${e.map(t => tile(t, 'sm')).join('')}</span>`).join('')}</div>` : ''}
+    <div class="hand" role="group" aria-label="Your tiles">${tiles}</div>
+    ${acts ? `<div class="acts">${acts}</div>` : ''}
+    ${helper && myTurn ? `<div class="why">${MJ.canWinWith(pg, v.me) && !x.d ? '<b>Mah Jongg</b> declares your win. ' : ''}<b>Discard</b>: pick one tile you don't need and put it in the middle. Jokers can't be discarded. If you hold a tile that matches a joker in a face-up set, select it to get a <b>Swap</b> button.</div>` : ''}
+    ${helper && ch ? '<div class="why"><b>Charleston</b>: tap 3 tiles you don’t want, then press Pass. Jokers can’t be passed. The helper below suggests good ones.</div>' : ''}
+    ${helper ? helperHTML(v) : ''}`;
+}
+// ---------- beginner helper (this player only, computed on this device) ----------
+function myExps(v) { return (v.se[v.me].x || []).map(tl => ({ t: tl.find(y => y !== 'J') || 'J', tiles: tl })); }
+function visible(v) { const o = {}; for (const d of v.disc) o[d.t] = (o[d.t] || 0) + 1; v.se.forEach((x, i) => { if (i !== v.me) (x.x || []).forEach(e => e.forEach(t => { if (t !== 'J') o[t] = (o[t] || 0) + 1; })); }); return o; }
+let helpCache = { key: null, res: null };
+function suggestions(v) {
+  const key = v.key + '|' + pinned + '|' + v.se.map(x => (x.x || []).map(e => e.join('')).join('/')).join(';');
+  if (helpCache.key === key) return helpCache.res;
+  const exps = myExps(v), vis = visible(v);
+  const all = MJ.closestHands(v.hand, exps, vis, 21);
+  let top = all.slice(0, 3);
+  if (pinned !== null) {
+    const p = all.find(r => r.inst.hand.id === pinned);
+    if (p) top = [p, ...all.filter(r => r !== p).slice(0, 2)]; else pinned = null;
+  }
+  const plans = top.map(r => ({ r, p: MJ.plan(r.inst, v.hand, exps) }));
+  // tiles that the leading hand doesn't use, preferring ones no suggested hand uses
+  const lead = plans[0] ? plans[0].p.leftover.filter(t => t !== 'J') : [];
+  const unusedBy = t => plans.filter(x => x.p.leftover.includes(t)).length;
+  const spare = [...new Set(lead)].sort((a, b) => unusedBy(b) - unusedBy(a));
+  const res = { plans, spare };
+  helpCache = { key, res };
+  return res;
+}
+function helperHTML(v) {
+  if (v.ph !== 'charleston' && v.ph !== 'play') return '';
+  if (v.se[v.me].d) return '<div class="help"><div class="hh"><b>Helper</b><span>Your hand is dead this round, so no hand can be completed. Discard freely and watch the others.</span></div></div>';
+  const { plans, spare } = suggestions(v);
+  if (!plans.length) return '<div class="help"><div class="hh"><b>Helper</b><span>None of the card’s hands can still be made with these tiles and exposures.</span></div></div>';
+  const ch = v.ph === 'charleston';
+  const cards = plans.map(({ r, p }) => {
+    const h = r.inst.hand, d = p.missing;
+    return `<button class="sug ${pinned === h.id ? 'pin' : ''}" data-pin="${h.id}" aria-pressed="${pinned === h.id}">
+      <span class="top"><b>${esc(h.text)}</b><span class="nt">${h.conc ? 'C' : 'X'}${h.val}</span><span class="aw">${d === 0 ? 'Ready!' : `Need ${d} more`}</span></span>
+      <span class="nt">${esc(h.note)}${h.conc ? ' · keep it concealed: don’t call discards' : ''}${pinned === h.id ? ' · pinned' : ''}</span>
+      <span class="lay">${p.groups.map(g => `<span class="grp"><span class="lab">${esc(g.spec)}</span><span class="ex">${g.slots.map(sl => sl.s === 'joker' ? tile('J', 'sm') : tile(sl.t, 'sm' + (sl.s === 'miss' ? ' miss' : ''))).join('')}</span></span>`).join('')}</span>
+    </button>`;
+  }).join('');
+  const show = spare.slice(0, ch ? 3 : 4);
+  const tipLabel = ch ? 'Good tiles to pass:' : 'Good to discard:';
+  const tip = show.length ? `<div class="tip"><b>${tipLabel}</b>${show.map(t => tile(t, 'sm')).join('')}<span style="color:#b9d3cb">${ch ? 'they don’t fit the hands above.' : 'your top hand doesn’t use them.'}</span></div>`
+    : `<div class="tip"><b>${tipLabel}</b><span style="color:#b9d3cb">every tile fits your top hand. Discard the one you’re least likely to complete.</span></div>`;
+  return `<div class="help" aria-label="Helper">
+    <div class="hh"><b>Hands to aim for</b><span>Faded tiles are the ones you still need. Tap a hand to pin it as your target.</span></div>
+    <div class="sugs">${cards}</div>${tip}</div>`;
+}
+
+// clicks on table
+$('gameScr').addEventListener('click', e => {
+  const tb = e.target.closest('button.t[data-i]');
+  if (tb && V) {
+    const i = +tb.dataset.i, myTurn = V.ph === 'play' && V.sg === 'discard' && V.tn === V.me;
+    if (V.ph === 'charleston') {
+      if (V.hand[i] === 'J') return toast('Jokers can’t be passed in the Charleston.');
+      sel = sel.includes(i) ? sel.filter(k => k !== i) : sel.length < 3 ? sel.concat(i) : sel;
+    } else if (myTurn) {
+      if (sel[0] === i && V.hand[i] !== 'J' && e.detail >= 2) { send({ type: 'discard', tile: V.hand[i] }); sel = []; return; }
+      sel = sel[0] === i ? [] : [i];
+    }
+    renderMe(V); return;
+  }
+  const pb = e.target.closest('button[data-pin]');
+  if (pb && V) { const id = +pb.dataset.pin; pinned = pinned === id ? null : id; renderMe(V); renderCard(); return; }
+  const b = e.target.closest('button[data-a]'); if (!b || !V) return;
+  const a = b.dataset.a;
+  const wins = () => { const pg = pseudoG(V); return V.me >= 0 && !V.se[V.me].d && (V.sg === 'claim' && V.cl ? MJ.canWinWith(pg, V.me, V.cl.t) : MJ.canWinWith(pg, V.me)); };
+  if (!b.dataset.ok && (a === 'nocall' || a === 'call' || (a === 'discard' && V.tn === V.me)) && wins()) {
+    confirmAsk = { kind: a === 'nocall' ? 'pass' : a, n: +b.dataset.n || 0, at: V.disc.length };
+    renderPrompt(V); renderMe(V); return;
+  }
+  confirmAsk = null;
+  if (a === 'undo') { answered = null; sel = []; send({ type: 'undo' }); return; }
+  if (a === 'helper') { helper = !helper; LS.set('mj.helper', helper); if (mode === 'guest') guestSend({ type: 'pref', slow: helper }); else if (G) changed(); renderMe(V); renderCard(); }
+  else if (a === 'clear') { sel = []; renderMe(V); }
+  else if (a === 'pass') { send({ type: 'pass', tiles: sel.map(i => V.hand[i]) }); sel = []; }
+  else if (a === 'discard') { send({ type: 'discard', tile: V.hand[sel[0]] }); sel = []; }
+  else if (a === 'mj') send({ type: 'mj' });
+  else if (a === 'swap') { send({ type: 'swap', tile: V.hand[sel[0]], owner: +b.dataset.o, idx: +b.dataset.x }); sel = []; }
+  else if (a === 'cmj') { answered = V.disc.length; send({ type: 'mj' }); renderPrompt(V); }
+  else if (a === 'call') { answered = V.disc.length; send({ type: 'call', n: +b.dataset.n }); renderPrompt(V); }
+  else if (a === 'nocall') { answered = V.disc.length; send({ type: 'nocall' }); renderPrompt(V); }
+  else if (a === 'next') { if (mode !== 'guest') doAct(0, { type: 'next' }); }
+});
+
+// ---------- card panel ----------
+function renderCard() {
+  let near = new Map();
+  const on = helper && V && V.me >= 0 && V.hand.length && (V.ph === 'play' || V.ph === 'charleston') && !V.se[V.me].d;
+  if (on) for (const { r } of suggestions(V).plans) near.set(r.inst.hand.id, r.d);
+  $('cardHint').textContent = on ? 'Highlighted: the hands you’re closest to.' : 'Turn on Helper beside your rack to highlight the hands you’re closest to.';
+  let cat = '', html = '';
+  for (const h of MJ.CARD) {
+    if (h.cat !== cat) { cat = h.cat; html += `<div class="cat">${esc(cat)}</div>`; }
+    const d = near.get(h.id);
+    html += `<div class="hd ${d !== undefined ? 'near' : ''}"><span class="p">${esc(h.text)}</span><span class="v">${h.conc ? 'C' : 'X'}${h.val}</span>
+      <span class="n">${esc(h.note)}${h.conc ? ' · concealed' : ''}${d !== undefined ? ` · <span class="aw">${d === 0 ? 'ready' : 'need ' + d + ' more'}</span>` : ''}${h.adj ? `<br><span class="a">Adjusted to 14 tiles: ${esc(h.adj)}</span>` : ''}</span></div>`;
+  }
+  html += '<p class="hint" style="margin-top:12px">0 = White Dragon (Soap). D = dragon; "matching" means Green with Bams, Red with Craks, Soap with Dots. Jokers fill pungs and bigger sets, never pairs or singles. X hands pay the value from each player (discarder or self-draw pays double); C hands are concealed.</p>';
+  $('card').innerHTML = html;
+}
+renderCard();
+}
