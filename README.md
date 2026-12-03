@@ -15,8 +15,22 @@ Either:
 - **GitHub:** put these files in a repo, then in Vercel choose Add New → Project, import the repo, framework preset "Other", no build command, output directory `.` (the root).
 - **CLI:** from this folder run `npx vercel` (first time) and `npx vercel --prod`.
 
+## Player accounts
+Players sign up (first and last name, screen name, email, password, date of birth, optional city and state), confirm their email, then log in. Players must be 18 or older. Forgotten passwords are reset by email.
+
+Supabase pieces (project `online-dice-baseball`, migration `mahjong_player_profiles`):
+- `public.mj_profiles`: one row per player, readable and editable only by that player (row level security). Date of birth can't be changed.
+- `public.mj_handle_new_user()`: trigger on `auth.users` that creates the profile for sign-ups tagged `app = 'mahjong'` and refuses anyone under 18.
+- `public.mj_screen_name_available(text)`: lets the sign-up form check a screen name.
+
+Supabase dashboard settings this needs (Authentication):
+- URL Configuration: Site URL `https://beginner-mahjong.vercel.app`, and add it to Redirect URLs, so confirmation and reset links come back to the game.
+- Emails: Supabase's built-in email sender only delivers to your own team's addresses, at a low hourly limit. Before opening sign-ups to the public, connect your own email provider (SMTP) under Authentication → Emails.
+
 ## Files
-- `index.html`: the page and its styles
+- `index.html`: the page, its styles and the account screens
+- `sb.js`: the shared Supabase client (keeps players signed in)
+- `auth.js`: sign up, log in, password reset and profile
 - `engine.js`: the rules engine, the 2026 card and the computer players
 - `app.js`: the table, the helper, undo and online play
 - `supabase-room.js`: connects tables through Supabase Realtime

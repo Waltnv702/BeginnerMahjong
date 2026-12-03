@@ -9,7 +9,7 @@
   window.MJ_HOSTED = true;
   const cfg = window.MJ_CONFIG || {};
   if (!cfg.SUPABASE_URL || !cfg.SUPABASE_KEY || !window.supabase) { window.claude = { use: async () => null }; return; }
-  const client = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY, { auth: { persistSession: false } });
+  const client = window.MJ_SB || window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY, { auth: { persistSession: false } });
   const myPeer = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
   const SEND_GAP = 250, RESEND_EVERY = 4000;
 

@@ -28,9 +28,10 @@ button:disabled{opacity:.45;cursor:default}
 </style>
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+<script src="sb.js"></script>
 <script src="supabase-room.js"></script>
 </head>
-<body>
+<body class="gate">
 <style>
 .start{min-height:100vh;display:grid;place-items:center;padding:24px 16px;background:radial-gradient(120% 90% at 50% 0%,#14635a 0%,var(--felt) 45%,var(--felt2) 100%)}
 .sc{width:min(560px,100%);background:var(--panel);border-radius:18px;padding:clamp(20px,4vw,36px);box-shadow:0 24px 60px rgba(0,0,0,.35)}
@@ -52,6 +53,121 @@ button:disabled{opacity:.45;cursor:default}
 .seat b{font-weight:600}.seat span{color:var(--mut);font-size:14px}
 .code{font-family:Sora,sans-serif;font-size:clamp(28px,6vw,40px);letter-spacing:.04em;text-align:center;background:var(--bg);border:2px dashed var(--line);border-radius:12px;padding:10px;margin:10px 0}
 </style>
+<style>
+.authscr{min-height:100vh;display:grid;place-items:center;padding:24px 16px;background:radial-gradient(120% 90% at 50% 0%,#14635a 0%,var(--felt) 45%,var(--felt2) 100%)}
+body.gate #startScr,body.gate #gameScr{display:none!important}
+body:not(.gate) #authScr{display:none}
+.av{width:min(560px,100%)}
+.av h1{font-size:clamp(28px,5vw,36px);text-align:center}
+.av form{display:grid;gap:14px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.av .fld{margin:0}
+.av select,.av input[type=date]{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);color:var(--ink);font-size:16px}
+.req{color:var(--ver)}
+.fh{font-size:13px;color:var(--mut)}
+.fe{font-size:13px;color:var(--ver);min-height:0}.fe:empty{display:none}
+.ok{font-size:13px;color:var(--bam)}
+.msg{border-radius:10px;padding:10px 12px;font-size:15px;background:light-dark(#fbeae6,#3a1f1a);color:light-dark(#8a2a1b,#f4b9ad)}.msg:empty{display:none}
+.msg.good{background:light-dark(#e6f3ea,#173225);color:light-dark(#1d5c36,#a6dcb8)}
+.links{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:15px}
+.lnk{background:none;border:0;padding:0;min-height:0;color:var(--ver);font-weight:600;text-decoration:underline;cursor:pointer}
+.pw{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}.pw button{min-height:44px;font-size:14px}
+.who{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:16px}
+.who b{margin-right:auto}
+</style>
+<section class="authscr" id="authScr">
+  <div class="sc av" id="avLoading"><p class="sub" style="margin:0">Loading…</p></div>
+
+  <div class="sc av hide" id="avSignin">
+    <h1>Welcome back</h1>
+    <p class="sub">Log in to play American Mah Jongg.</p>
+    <form id="fSignin" novalidate>
+      <div class="msg" id="siMsg" role="alert"></div>
+      <div class="fld"><label for="siEmail">Email</label><input id="siEmail" type="email" autocomplete="email" required></div>
+      <div class="fld"><label for="siPw">Password</label><div class="pw"><input id="siPw" type="password" autocomplete="current-password" required><button type="button" data-show="siPw">Show</button></div></div>
+      <button class="pri" type="submit">Log in</button>
+      <button type="button" class="hide" id="siResend">Resend confirmation email</button>
+      <div class="links"><button type="button" class="lnk" data-go="avForgot">Forgot your password?</button><button type="button" class="lnk" data-go="avSignup">Create an account</button></div>
+    </form>
+  </div>
+
+  <div class="sc av hide" id="avSignup">
+    <h1>Create your account</h1>
+    <p class="sub">Players must be 18 or older. Fields marked <span class="req">*</span> are required.</p>
+    <form id="fSignup" novalidate>
+      <div class="msg" id="suMsg" role="alert"></div>
+      <div class="two">
+        <div class="fld"><label for="suFirst">First name <span class="req">*</span></label><input id="suFirst" autocomplete="given-name" maxlength="50" required><div class="fe" id="eFirst"></div></div>
+        <div class="fld"><label for="suLast">Last name <span class="req">*</span></label><input id="suLast" autocomplete="family-name" maxlength="50" required><div class="fe" id="eLast"></div></div>
+      </div>
+      <div class="fld"><label for="suScreen">Screen name <span class="req">*</span></label><input id="suScreen" autocomplete="username" maxlength="20" required aria-describedby="hScreen"><div class="fh" id="hScreen">What other players see at the table. 3 to 20 letters, numbers, - or _.</div><div class="fe" id="eScreen"></div><div class="ok hide" id="okScreen">That screen name is available.</div></div>
+      <div class="fld"><label for="suEmail">Email <span class="req">*</span></label><input id="suEmail" type="email" autocomplete="email" required><div class="fe" id="eEmail"></div></div>
+      <div class="two">
+        <div class="fld"><label for="suPw">Password <span class="req">*</span></label><div class="pw"><input id="suPw" type="password" autocomplete="new-password" minlength="8" required aria-describedby="hPw"><button type="button" data-show="suPw">Show</button></div><div class="fh" id="hPw">At least 8 characters.</div><div class="fe" id="ePw"></div></div>
+        <div class="fld"><label for="suPw2">Confirm password <span class="req">*</span></label><input id="suPw2" type="password" autocomplete="new-password" required><div class="fe" id="ePw2"></div></div>
+      </div>
+      <div class="fld"><label for="suDob">Date of birth <span class="req">*</span></label><input id="suDob" type="date" required aria-describedby="hDob"><div class="fh" id="hDob">You must be 18 or older. It can’t be changed later.</div><div class="fe" id="eDob"></div></div>
+      <div class="two">
+        <div class="fld"><label for="suCity">City</label><input id="suCity" autocomplete="address-level2" maxlength="60"></div>
+        <div class="fld"><label for="suState">State</label><select id="suState" autocomplete="address-level1"><option value="">Choose (optional)</option><option>Alabama</option><option>Alaska</option><option>Arizona</option><option>Arkansas</option><option>California</option><option>Colorado</option><option>Connecticut</option><option>Delaware</option><option>District of Columbia</option><option>Florida</option><option>Georgia</option><option>Hawaii</option><option>Idaho</option><option>Illinois</option><option>Indiana</option><option>Iowa</option><option>Kansas</option><option>Kentucky</option><option>Louisiana</option><option>Maine</option><option>Maryland</option><option>Massachusetts</option><option>Michigan</option><option>Minnesota</option><option>Mississippi</option><option>Missouri</option><option>Montana</option><option>Nebraska</option><option>Nevada</option><option>New Hampshire</option><option>New Jersey</option><option>New Mexico</option><option>New York</option><option>North Carolina</option><option>North Dakota</option><option>Ohio</option><option>Oklahoma</option><option>Oregon</option><option>Pennsylvania</option><option>Rhode Island</option><option>South Carolina</option><option>South Dakota</option><option>Tennessee</option><option>Texas</option><option>Utah</option><option>Vermont</option><option>Virginia</option><option>Washington</option><option>West Virginia</option><option>Wisconsin</option><option>Wyoming</option><option>Outside the US</option></select></div>
+      </div>
+      <button class="pri" type="submit">Create account</button>
+      <div class="links"><span></span><button type="button" class="lnk" data-go="avSignin">I already have an account</button></div>
+    </form>
+  </div>
+
+  <div class="sc av hide" id="avCheck">
+    <h1>Check your email</h1>
+    <p class="sub" id="ckText">We sent a confirmation link. Open it on this device to finish signing up.</p>
+    <div class="msg good" id="ckMsg"></div>
+    <div class="row" style="justify-content:center"><button id="ckResend">Resend the email</button><button class="lnk" data-go="avSignin" type="button">Back to log in</button></div>
+  </div>
+
+  <div class="sc av hide" id="avForgot">
+    <h1>Reset your password</h1>
+    <p class="sub">Enter your account’s email and we’ll send you a link to choose a new password.</p>
+    <form id="fForgot" novalidate>
+      <div class="msg" id="fgMsg" role="alert"></div>
+      <div class="fld"><label for="fgEmail">Email</label><input id="fgEmail" type="email" autocomplete="email" required></div>
+      <button class="pri" type="submit">Send reset link</button>
+      <div class="links"><span></span><button type="button" class="lnk" data-go="avSignin">Back to log in</button></div>
+    </form>
+  </div>
+
+  <div class="sc av hide" id="avReset">
+    <h1>Choose a new password</h1>
+    <form id="fReset" novalidate>
+      <div class="msg" id="rsMsg" role="alert"></div>
+      <div class="fld"><label for="rsPw">New password</label><div class="pw"><input id="rsPw" type="password" autocomplete="new-password" minlength="8" required><button type="button" data-show="rsPw">Show</button></div><div class="fh">At least 8 characters.</div></div>
+      <div class="fld"><label for="rsPw2">Confirm new password</label><input id="rsPw2" type="password" autocomplete="new-password" required></div>
+      <button class="pri" type="submit">Save new password</button>
+    </form>
+  </div>
+
+  <div class="sc av hide" id="avProfile">
+    <h1>Your profile</h1>
+    <p class="sub" id="pfEmail"></p>
+    <form id="fProfile" novalidate>
+      <div class="msg" id="pfMsg" role="alert"></div>
+      <div class="two">
+        <div class="fld"><label for="pfFirst">First name</label><input id="pfFirst" autocomplete="given-name" maxlength="50" required></div>
+        <div class="fld"><label for="pfLast">Last name</label><input id="pfLast" autocomplete="family-name" maxlength="50" required></div>
+      </div>
+      <div class="fld"><label for="pfScreen">Screen name</label><input id="pfScreen" autocomplete="username" maxlength="20" required><div class="fh">3 to 20 letters, numbers, - or _.</div></div>
+      <div class="two">
+        <div class="fld"><label for="pfCity">City</label><input id="pfCity" autocomplete="address-level2" maxlength="60"></div>
+        <div class="fld"><label for="pfState">State</label><select id="pfState" autocomplete="address-level1"><option value="">Choose (optional)</option><option>Alabama</option><option>Alaska</option><option>Arizona</option><option>Arkansas</option><option>California</option><option>Colorado</option><option>Connecticut</option><option>Delaware</option><option>District of Columbia</option><option>Florida</option><option>Georgia</option><option>Hawaii</option><option>Idaho</option><option>Illinois</option><option>Indiana</option><option>Iowa</option><option>Kansas</option><option>Kentucky</option><option>Louisiana</option><option>Maine</option><option>Maryland</option><option>Massachusetts</option><option>Michigan</option><option>Minnesota</option><option>Mississippi</option><option>Missouri</option><option>Montana</option><option>Nebraska</option><option>Nevada</option><option>New Hampshire</option><option>New Jersey</option><option>New Mexico</option><option>New York</option><option>North Carolina</option><option>North Dakota</option><option>Ohio</option><option>Oklahoma</option><option>Oregon</option><option>Pennsylvania</option><option>Rhode Island</option><option>South Carolina</option><option>South Dakota</option><option>Tennessee</option><option>Texas</option><option>Utah</option><option>Vermont</option><option>Virginia</option><option>Washington</option><option>West Virginia</option><option>Wisconsin</option><option>Wyoming</option><option>Outside the US</option></select></div>
+      </div>
+      <p class="fh" style="margin:0" id="pfDob"></p>
+      <div class="two">
+        <div class="fld"><label for="pfPw">New password (optional)</label><input id="pfPw" type="password" autocomplete="new-password" minlength="8"></div>
+        <div class="fld"><label for="pfPw2">Confirm new password</label><input id="pfPw2" type="password" autocomplete="new-password"></div>
+      </div>
+      <button class="pri" type="submit">Save changes</button>
+      <div class="links"><button type="button" class="lnk" id="pfBack">Back to the game</button><button type="button" class="lnk" id="pfOut">Sign out</button></div>
+    </form>
+  </div>
+</section>
 <section class="start" id="startScr">
   <div class="sc" id="startCard">
     <div class="fan" id="fan" aria-hidden="true"></div>
@@ -176,5 +292,6 @@ button.big{min-height:52px;font-size:18px;padding:0 24px}
 <div class="toast hide" id="toast" role="status"></div>
 <script src="engine.js"></script>
 <script src="app.js"></script>
+<script src="auth.js"></script>
 </body>
 </html>
