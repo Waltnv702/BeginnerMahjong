@@ -23,6 +23,11 @@ Supabase pieces (project `online-dice-baseball`, migration `mahjong_player_profi
 - `public.mj_handle_new_user()`: trigger on `auth.users` that creates the profile for sign-ups tagged `app = 'mahjong'` and refuses anyone under 18.
 - `public.mj_screen_name_available(text)`: lets the sign-up form check a screen name.
 
+Stats (migration `mahjong_hand_results_and_stats`):
+- `public.mj_hand_results`: one row per player per finished hand, saved by that player's own device; players can add and read only their own rows, and can't change or delete them.
+- `public.mj_my_stats()`: the numbers on the Stats page (hands, wins, win rate, net and average points, self-drawn wins, winning tiles thrown, wall games, jokerless wins, best hand, card hands won, recent tables), split into games with people and games against computers.
+- Results come from the players' browsers, so they suit personal stats; check results on the server before using them for prizes or public rankings.
+
 Supabase dashboard settings this needs (Authentication):
 - URL Configuration: Site URL `https://beginner-mahjong.vercel.app`, and add it to Redirect URLs, so confirmation and reset links come back to the game.
 - Emails: Supabase's built-in email sender only delivers to your own team's addresses, at a low hourly limit. Before opening sign-ups to the public, connect your own email provider (SMTP) under Authentication → Emails.
@@ -31,6 +36,7 @@ Supabase dashboard settings this needs (Authentication):
 - `index.html`: the page, its styles and the account screens
 - `sb.js`: the shared Supabase client (keeps players signed in)
 - `auth.js`: sign up, log in, password reset and profile
+- `stats.js`: saves finished hands, the table summary and the Stats page
 - `engine.js`: the rules engine, the 2026 card and the computer players
 - `app.js`: the table, the helper, undo and online play
 - `supabase-room.js`: connects tables through Supabase Realtime

@@ -72,6 +72,21 @@ body:not(.gate) #authScr{display:none}
 .links{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:15px}
 .lnk{background:none;border:0;padding:0;min-height:0;color:var(--ver);font-weight:600;text-decoration:underline;cursor:pointer}
 .pw{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}.pw button{min-height:44px;font-size:14px}
+.avw{width:min(760px,100%)}
+.st-seg{grid-template-columns:repeat(3,minmax(0,1fr));margin:6px 0 16px}.st-seg button{font-size:14px;padding:0 6px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:18px}
+.tile{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:grid;gap:2px}
+.tile b{font-family:Sora,sans-serif;font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}.tile span{font-size:13px;color:var(--mut)}
+.tile.pos b{color:var(--bam)}.tile.neg b{color:var(--ver)}
+.st-h{font-size:17px;margin:4px 0 8px}
+.prog{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-bottom:10px}.prog i{display:block;height:100%;background:var(--gold)}
+.cardp{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:4px 12px;margin-bottom:18px}
+.cardp div{display:flex;justify-content:space-between;gap:8px;font-size:14px;padding:5px 8px;border-radius:8px}
+.cardp div.got{background:light-dark(#fbf3dd,#2a2617)}.cardp div span:first-child{font-family:Sora,sans-serif;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cardp div span:last-child{color:var(--mut);white-space:nowrap}.cardp div.got span:last-child{color:var(--gold);font-weight:700}
+.rec{width:100%;border-collapse:collapse;font-size:14px}.rec th,.rec td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line)}.rec td.n,.rec th.n{text-align:right;font-variant-numeric:tabular-nums}
+.lastt{flex-basis:100%;font-size:13px;color:var(--mut)}
+.tsum{margin:0;font-size:14px;color:var(--mut)}
 .who{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:16px}
 .who b{margin-right:auto}
 </style>
@@ -164,8 +179,18 @@ body:not(.gate) #authScr{display:none}
         <div class="fld"><label for="pfPw2">Confirm new password</label><input id="pfPw2" type="password" autocomplete="new-password"></div>
       </div>
       <button class="pri" type="submit">Save changes</button>
-      <div class="links"><button type="button" class="lnk" id="pfBack">Back to the game</button><button type="button" class="lnk" id="pfOut">Sign out</button></div>
+      <div class="links"><button type="button" class="lnk" id="pfBack">Back to the game</button><button type="button" class="lnk" id="pfStats">Your stats</button><button type="button" class="lnk" id="pfOut">Sign out</button></div>
     </form>
+  </div>
+
+  <div class="sc av avw hide" id="avStats">
+    <h1>Your stats</h1>
+    <div class="seg st-seg" role="group" aria-label="Which games" id="stSeg">
+      <button type="button" data-k="all" aria-pressed="true">All games</button><button type="button" data-k="people" aria-pressed="false">With people</button><button type="button" data-k="computers" aria-pressed="false">Vs computers</button>
+    </div>
+    <div class="msg" id="stMsg" role="alert"></div>
+    <div id="stBody"><p class="sub">Loading…</p></div>
+    <div class="links" style="margin-top:16px"><button type="button" class="lnk" id="stBack">Back to the game</button><button type="button" class="lnk" id="stProfile">Profile</button></div>
   </div>
 </section>
 <section class="start" id="startScr">
@@ -293,5 +318,6 @@ button.big{min-height:52px;font-size:18px;padding:0 24px}
 <script src="engine.js"></script>
 <script src="app.js"></script>
 <script src="auth.js"></script>
+<script src="stats.js"></script>
 </body>
 </html>

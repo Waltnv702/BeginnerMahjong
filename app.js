@@ -132,9 +132,10 @@ const aiCtl = s => {
   return mode === 'host' && s !== 0 && !x.peer && Date.now() - (x.offAt || 0) > TAKEOVER_MS;
 };
 
+const newSid = () => (crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)));
 function startSolo() {
   mode = 'solo'; me = 0;
-  G = MJ.newMatch(makeSeats(1));
+  G = MJ.newMatch(makeSeats(1)); G.sid = newSid();
   MJ.startHand(G); changed();
   showGame();
 }
@@ -142,7 +143,7 @@ async function openTable() {
   if (!Net.avail) return toast('Online play isn’t available in this view. Try a solo game.');
   mode = 'host'; me = 0;
   Net.code = 'mj-' + Array.from(crypto.getRandomValues(new Uint8Array(4)), b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
-  G = MJ.newMatch(makeSeats(humans));
+  G = MJ.newMatch(makeSeats(humans)); G.sid = newSid();
   await hostConnect();
   showLobby(); changed();
 }
@@ -163,7 +164,7 @@ async function joinTable(code) {
   renderLobbyGuest();
 }
 async function resume(s) {
-  G = s.G; mode = s.mode; me = 0;
+  G = s.G; mode = s.mode; me = 0; if (!G.sid) G.sid = newSid();
   for (let i = 1; i < 4; i++) if (G.seats[i].kind === 'h') { G.seats[i].peer = null; G.seats[i].offAt = Date.now(); }
   if (mode === 'host') {
     if (!Net.avail) { mode = 'solo'; toast('Online play is off here, so computers will play your friends’ seats.'); for (let i = 1; i < 4; i++) G.seats[i].auto = true; }
@@ -261,7 +262,7 @@ function pub() {
     })),
     ds: live ? G.disc.map(d => d.t + d.s).join(',') : '',
     cl: G.stage === 'claim' && G.claim ? { t: G.claim.tile, f: G.claim.from, r: Math.max(0, G.claim.until - now) } : null,
-    cr: G.ch ? G.ch.round : 0, lg: G.log.slice(), rs: G.result || null, code: Net.code || null,
+    cr: G.ch ? G.ch.round : 0, lg: G.log.slice(), rs: G.result || null, code: Net.code || null, sid: G.sid || null,
   };
 }
 function priv(s) {
@@ -279,6 +280,7 @@ function applyView(st, pv, at) {
   if (pv && pv.er && pv.er.n !== (applyView.lastErr || 0)) { applyView.lastErr = pv.er.n; toast(pv.er.m); }
   if (st.ph === 'lobby') { showLobby(); mode === 'host' ? renderLobbyHost() : renderLobbyGuest(); }
   else { showGame(); renderGame(); }
+  if (window.MJ_onView) { try { window.MJ_onView(V); } catch (e) { console.error(e); } }
 }
 
 // ---------- applying moves ----------
@@ -325,6 +327,7 @@ function changed() {
   const sig = [G.phase, G.stage, G.turn, G.disc ? G.disc.length : 0, G.handNo, G.ch ? G.ch.round : 0].join('|');
   if (sig !== G.sig) { G.sig = sig; G.stAt = Date.now(); }
   G.seats[0].slow = helper;
+  if (G.phase === 'over') G.undo = null; // a finished hand is final (keeps stats honest)
   if (G.undo) { const u = G.undo; if (G.handNo !== u.snap.handNo || !G.seats[u.seat].slow || (G.disc || []).slice(u.discLen).some(d => d.s !== u.seat)) G.undo = null; }
   if (G.stage === 'claim' && G.claim && !G.claim.ext) {
     G.claim.ext = true;

@@ -7,7 +7,7 @@
   const here = () => location.origin + location.pathname;
   let profile = null, user = null, recovering = false, pendingEmail = '';
 
-  const show = id => { document.body.classList.add('gate'); for (const v of VIEWS) $(v).classList.toggle('hide', v !== id); const f = $(id).querySelector('input'); if (f) setTimeout(() => f.focus(), 30); };
+  const show = id => { document.body.classList.add('gate'); for (const v of VIEWS.concat('avStats')) $(v).classList.toggle('hide', v !== id); const f = $(id).querySelector('input'); if (f) setTimeout(() => f.focus(), 30); };
   const msg = (id, text, good) => { const el = $(id); el.textContent = text || ''; el.classList.toggle('good', !!good); };
   const fe = (id, text) => { $(id).textContent = text || ''; };
   const busy = (form, on, label) => { const b = form.querySelector('button[type=submit]'); if (!b.dataset.label) b.dataset.label = b.textContent; b.disabled = on; b.textContent = on ? label : b.dataset.label; };
@@ -34,7 +34,7 @@
   // ---------- signed-in bar on the start card ----------
   const bar = document.createElement('div');
   bar.className = 'who hide'; bar.id = 'whoBar';
-  bar.innerHTML = '<b id="whoName"></b><button type="button" class="lnk" id="whoProfile">Profile</button><button type="button" class="lnk" id="whoOut">Sign out</button>';
+  bar.innerHTML = '<b id="whoName"></b><button type="button" class="lnk" id="whoStats">Stats</button><button type="button" class="lnk" id="whoProfile">Profile</button><button type="button" class="lnk" id="whoOut">Sign out</button><span class="lastt hide" id="lastTable"></span>';
   $('startCard').insertBefore(bar, $('startCard').querySelector('h1').nextSibling);
   const nameField = $('nm').closest('.fld');
 
@@ -51,6 +51,7 @@
   $('pfOut').addEventListener('click', signOut);
   $('pfBack').addEventListener('click', () => enterGame());
   async function signOut() { await sb.auth.signOut(); }
+  window.MJ_AUTH = { user: () => user, profile: () => profile, show, back: () => enterGame() };
 
   // ---------- startup ----------
   async function init() {
