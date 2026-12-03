@@ -68,8 +68,22 @@
   }
   showLastTable();
 
+  // "Your stats" button in the end-of-hand result box
+  function addStatsButton() {
+    const res = document.querySelector('#prompt .res'); if (!res || res.querySelector('.statsBtn')) return;
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'statsBtn'; b.textContent = 'Your stats';
+    b.dataset.tip = 'See your hands, wins and points. Back to the game returns you to this table.';
+    const next = res.querySelector('button[data-a=next]');
+    if (next) { next.parentElement.classList.add('row'); next.parentElement.appendChild(b); }
+    else { const row = document.createElement('div'); row.className = 'row'; row.appendChild(b); res.appendChild(row); }
+  }
+  document.addEventListener('click', e => { if (e.target.closest('.statsBtn')) openStats(); });
+
   window.MJ_onView = v => {
-    if (!sb || !v || v.ph !== 'over' || !v.rs || v.me < 0 || !UUID.test(String(v.sid || '')) || !(v.hn >= 1)) return;
+    if (!sb || !v || v.ph !== 'over' || !v.rs || v.me < 0) return;
+    if (A() && A().user()) addStatsButton();
+    if (!UUID.test(String(v.sid || '')) || !(v.hn >= 1)) return;
     if (v.rs.wall !== true && !(v.rs.w >= 0 && v.rs.w <= 3)) return;
     showSummary(v);
     record(v);
