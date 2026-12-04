@@ -100,7 +100,7 @@ body:not(.gate) #authScr{display:none}
     <p class="sub">Log in to play American Mah Jongg.</p>
     <form id="fSignin" novalidate>
       <div class="msg" id="siMsg" role="alert"></div>
-      <div class="fld"><label for="siEmail">Email</label><input id="siEmail" type="email" autocomplete="email" required></div>
+      <div class="fld"><label for="siEmail">Email</label><input id="siEmail" type="text" autocomplete="username" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" required aria-describedby="hSiEmail"><div class="fh" id="hSiEmail">The email you signed up with (not your screen name).</div></div>
       <div class="fld"><label for="siPw">Password</label><div class="pw"><input id="siPw" type="password" autocomplete="current-password" required><button type="button" data-show="siPw">Show</button></div></div>
       <button class="pri" type="submit">Log in</button>
       <button type="button" class="hide" id="siResend">Resend confirmation email</button>
@@ -118,7 +118,7 @@ body:not(.gate) #authScr{display:none}
         <div class="fld"><label for="suLast">Last name <span class="req">*</span></label><input id="suLast" autocomplete="family-name" maxlength="50" required><div class="fe" id="eLast"></div></div>
       </div>
       <div class="fld"><label for="suScreen">Screen name <span class="req">*</span></label><input id="suScreen" autocomplete="username" maxlength="20" required aria-describedby="hScreen"><div class="fh" id="hScreen">What other players see at the table. 3 to 20 letters, numbers, - or _.</div><div class="fe" id="eScreen"></div><div class="ok hide" id="okScreen">That screen name is available.</div></div>
-      <div class="fld"><label for="suEmail">Email <span class="req">*</span></label><input id="suEmail" type="email" autocomplete="email" required><div class="fe" id="eEmail"></div></div>
+      <div class="fld"><label for="suEmail">Email <span class="req">*</span></label><input id="suEmail" type="email" autocomplete="username" inputmode="email" required><div class="fe" id="eEmail"></div></div>
       <div class="two">
         <div class="fld"><label for="suPw">Password <span class="req">*</span></label><div class="pw"><input id="suPw" type="password" autocomplete="new-password" minlength="8" required aria-describedby="hPw"><button type="button" data-show="suPw">Show</button></div><div class="fh" id="hPw">At least 8 characters.</div><div class="fe" id="ePw"></div></div>
         <div class="fld"><label for="suPw2">Confirm password <span class="req">*</span></label><input id="suPw2" type="password" autocomplete="new-password" required><div class="fe" id="ePw2"></div></div>
@@ -155,6 +155,7 @@ body:not(.gate) #authScr{display:none}
     <h1>Choose a new password</h1>
     <form id="fReset" novalidate>
       <div class="msg" id="rsMsg" role="alert"></div>
+      <div class="fld"><label for="rsEmail">Account</label><input id="rsEmail" type="email" autocomplete="username" readonly></div>
       <div class="fld"><label for="rsPw">New password</label><div class="pw"><input id="rsPw" type="password" autocomplete="new-password" minlength="8" required><button type="button" data-show="rsPw">Show</button></div><div class="fh">At least 8 characters.</div></div>
       <div class="fld"><label for="rsPw2">Confirm new password</label><input id="rsPw2" type="password" autocomplete="new-password" required></div>
       <button class="pri" type="submit">Save new password</button>
@@ -176,6 +177,7 @@ body:not(.gate) #authScr{display:none}
         <div class="fld"><label for="pfState">State</label><select id="pfState" autocomplete="address-level1"><option value="">Choose (optional)</option><option>Alabama</option><option>Alaska</option><option>Arizona</option><option>Arkansas</option><option>California</option><option>Colorado</option><option>Connecticut</option><option>Delaware</option><option>District of Columbia</option><option>Florida</option><option>Georgia</option><option>Hawaii</option><option>Idaho</option><option>Illinois</option><option>Indiana</option><option>Iowa</option><option>Kansas</option><option>Kentucky</option><option>Louisiana</option><option>Maine</option><option>Maryland</option><option>Massachusetts</option><option>Michigan</option><option>Minnesota</option><option>Mississippi</option><option>Missouri</option><option>Montana</option><option>Nebraska</option><option>Nevada</option><option>New Hampshire</option><option>New Jersey</option><option>New Mexico</option><option>New York</option><option>North Carolina</option><option>North Dakota</option><option>Ohio</option><option>Oklahoma</option><option>Oregon</option><option>Pennsylvania</option><option>Rhode Island</option><option>South Carolina</option><option>South Dakota</option><option>Tennessee</option><option>Texas</option><option>Utah</option><option>Vermont</option><option>Virginia</option><option>Washington</option><option>West Virginia</option><option>Wisconsin</option><option>Wyoming</option><option>Outside the US</option></select></div>
       </div>
       <p class="fh" style="margin:0" id="pfDob"></p>
+      <input id="pfUser" type="email" autocomplete="username" readonly hidden>
       <div class="two">
         <div class="fld"><label for="pfPw">New password (optional)</label><input id="pfPw" type="password" autocomplete="new-password" minlength="8"></div>
         <div class="fld"><label for="pfPw2">Confirm new password</label><input id="pfPw2" type="password" autocomplete="new-password"></div>

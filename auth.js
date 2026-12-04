@@ -51,6 +51,11 @@
   $('pfOut').addEventListener('click', signOut);
   $('pfBack').addEventListener('click', () => enterGame());
   async function signOut() { await sb.auth.signOut(); }
+  function savedPwNote() {
+    const t = document.getElementById('toast'); if (!t) return;
+    t.textContent = 'New password saved. If your browser asks to update your saved password, choose Update. Your other devices may still remember the old one.';
+    t.classList.remove('hide'); setTimeout(() => t.classList.add('hide'), 7000);
+  }
   window.MJ_AUTH = { user: () => user, profile: () => profile, show, back: () => enterGame() };
 
   // ---------- startup ----------
@@ -58,12 +63,12 @@
     const isRecovery = /type=recovery/.test(location.hash);
     if (isRecovery) recovering = true;
     sb.auth.onAuthStateChange((event, session) => {
-      if (event === 'PASSWORD_RECOVERY') { recovering = true; user = session && session.user; show('avReset'); return; }
+      if (event === 'PASSWORD_RECOVERY') { recovering = true; user = session && session.user; $('rsEmail').value = (user && user.email) || ''; show('avReset'); return; }
       if (event === 'SIGNED_OUT') { user = null; profile = null; bar.classList.add('hide'); show('avSignin'); return; }
       if (event === 'SIGNED_IN' && session && !recovering && (!user || user.id !== session.user.id)) { user = session.user; setTimeout(afterSignIn, 0); }
     });
     const { data } = await sb.auth.getSession();
-    if (recovering) { show('avReset'); return; }
+    if (recovering) { $('rsEmail').value = (data.session && data.session.user.email) || (user && user.email) || ''; show('avReset'); return; }
     if (data.session) { user = data.session.user; await afterSignIn(); }
     else show('avSignin');
   }
@@ -87,12 +92,13 @@
     const email = $('siEmail').value.trim(), password = $('siPw').value;
     msg('siMsg'); $('siResend').classList.add('hide');
     if (!email || !password) return msg('siMsg', 'Enter your email and password.');
+    if (!email.includes('@')) return msg('siMsg', 'Log in with the email address you signed up with, not your screen name.');
     busy(e.target, true, 'Logging in…');
     const { data, error } = await sb.auth.signInWithPassword({ email, password });
     busy(e.target, false);
     if (error) {
       if (/confirm/i.test(error.message)) { pendingEmail = email; $('siResend').classList.remove('hide'); return msg('siMsg', 'Please confirm your email first: open the link we sent you. Need a new one?'); }
-      if (/invalid/i.test(error.message)) return msg('siMsg', 'That email and password don’t match. Try again, or reset your password.');
+      if (/invalid/i.test(error.message)) return msg('siMsg', 'That email and password don’t match. If your browser filled in the password, it may be an old one: type it yourself, or reset your password.');
       return msg('siMsg', 'Couldn’t log in right now. Please try again in a minute.');
     }
     user = data.user; await afterSignIn();
@@ -189,12 +195,14 @@
     recovering = false;
     history.replaceState(null, '', here());
     user = data.user; await afterSignIn();
+    savedPwNote();
   });
 
   // ---------- profile ----------
   function openProfile() {
     if (!profile) return;
     $('pfEmail').textContent = 'Signed in with ' + (user && user.email || 'your email');
+    $('pfUser').value = (user && user.email) || '';
     $('pfFirst').value = profile.first_name; $('pfLast').value = profile.last_name; $('pfScreen').value = profile.screen_name;
     $('pfCity').value = profile.city || ''; $('pfState').value = profile.state || '';
     $('pfDob').textContent = 'Date of birth: ' + new Date(profile.birth_date + 'T12:00:00').toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) + ' (can’t be changed).';
@@ -219,7 +227,7 @@
     }
     busy(e.target, false);
     $('pfPw').value = ''; $('pfPw2').value = '';
-    msg('pfMsg', pw ? 'Profile and password saved.' : 'Profile saved.', true);
+    msg('pfMsg', pw ? 'Profile and password saved. If your browser asks to update your saved password, choose Update, and do the same on your other devices.' : 'Profile saved.', true);
     $('whoName').textContent = 'Playing as ' + profile.screen_name; $('nm').value = profile.screen_name;
   });
 }
