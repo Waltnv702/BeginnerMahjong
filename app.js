@@ -535,45 +535,82 @@ function myExps(v) { return (v.se[v.me].x || []).map(tl => ({ t: tl.find(y => y 
 function visible(v) { const o = {}; for (const d of v.disc) o[d.t] = (o[d.t] || 0) + 1; v.se.forEach((x, i) => { if (i !== v.me) (x.x || []).forEach(e => e.forEach(t => { if (t !== 'J') o[t] = (o[t] || 0) + 1; })); }); return o; }
 let helpCache = { key: null, res: null };
 function suggestions(v) {
-  const key = v.key + '|' + pinned + '|' + v.se.map(x => (x.x || []).map(e => e.join('')).join('/')).join(';');
+  const selTiles = sel.map(i => v.hand[i]).filter(t => t && t !== 'J');
+  const key = v.key + '|' + pinned + '|' + selTiles.join(',') + '|' + v.se.map(x => (x.x || []).map(e => e.join('')).join('/')).join(';');
   if (helpCache.key === key) return helpCache.res;
   const exps = myExps(v), vis = visible(v);
   const all = MJ.closestHands(v.hand, exps, vis, 21);
-  let top = all.slice(0, 3);
+  const withPlan = r => ({ r, p: MJ.plan(r.inst, v.hand, exps) });
+  let plans;
   if (pinned !== null) {
     const p = all.find(r => r.inst.hand.id === pinned);
-    if (p) top = [p, ...all.filter(r => r !== p).slice(0, 2)]; else pinned = null;
-  }
-  const plans = top.map(r => ({ r, p: MJ.plan(r.inst, v.hand, exps) }));
-  // tiles that the leading hand doesn't use, preferring ones no suggested hand uses
-  const lead = plans[0] ? plans[0].p.leftover.filter(t => t !== 'J') : [];
+    const pin = p ? withPlan(p) : pinnedFallback(v, exps);
+    plans = [pin, ...all.filter(r => r.inst.hand.id !== pinned).slice(0, 2).map(withPlan)].filter(Boolean);
+  } else plans = all.slice(0, 3).map(withPlan);
+  // tiles the leading (still possible) hand doesn't use, preferring ones no suggested hand uses
+  const leadPlan = plans.find(x => !x.blocked);
+  const lead = leadPlan ? leadPlan.p.leftover.filter(t => t !== 'J') : [];
   const unusedBy = t => plans.filter(x => x.p.leftover.includes(t)).length;
   const spare = [...new Set(lead)].sort((a, b) => unusedBy(b) - unusedBy(a));
-  const res = { plans, spare };
+  // selected tiles that none of the shown hands use: suggest a hand that does use them
+  let alt = null;
+  const count = (arr, t) => arr.reduce((n, x) => n + (x === t), 0);
+  const uses = (p, t) => count(p.leftover, t) < count(v.hand, t);
+  const unused = [...new Set(selTiles)].filter(t => plans.every(x => !uses(x.p, t)));
+  if (unused.length) {
+    const shown = new Set(plans.map(x => x.r.inst.hand.id));
+    for (const r of MJ.ranked(v.hand, exps, vis, 800)) {
+      if (shown.has(r.inst.hand.id)) continue;
+      const p = MJ.plan(r.inst, v.hand, exps);
+      if (unused.every(t => uses(p, t))) { alt = { r, p, keep: unused }; break; }
+    }
+    if (!alt) alt = { none: true, keep: unused };
+  }
+  const res = { plans, spare, alt };
   helpCache = { key, res };
   return res;
+}
+// The pinned hand stays on screen even when it can no longer be completed, with the reason.
+function pinnedFallback(v, exps) {
+  const insts = MJ.INSTANCES.filter(i => i.hand.id === pinned);
+  if (!insts.length) return null;
+  let best = null;
+  for (const inst of insts) { const p = MJ.plan(inst, v.hand, exps); if (!best || p.missing < best.p.missing) best = { r: { inst, d: Infinity }, p }; }
+  const h = insts[0].hand;
+  best.blocked = h.conc && exps.length ? 'It’s a concealed hand and you’ve called a set, so it can’t be completed now.'
+    : !insts.some(i => MJ.expFits(i, exps)) ? 'Your face-up sets don’t fit this hand, so it can’t be completed now.'
+    : 'The tiles it still needs have all been thrown or called, so it can’t be completed now.';
+  return best;
+}
+function sugCard({ r, p, blocked }, extraNote = '', cls = '') {
+  const h = r.inst.hand, d = p.missing;
+  return `<button class="sug ${pinned === h.id ? 'pin' : ''} ${blocked ? 'blk' : ''} ${cls}" data-pin="${h.id}" aria-pressed="${pinned === h.id}">
+      ${extraNote}
+      <span class="top"><b>${esc(h.text)}</b><span class="nt">${h.conc ? 'C' : 'X'}${h.val}</span><span class="aw">${blocked ? 'Can’t be made now' : d === 0 ? 'Ready!' : `Need ${d} more`}</span></span>
+      <span class="nt">${esc(h.note)}${h.conc ? ' · keep it concealed: don’t call discards' : ''}${pinned === h.id ? ' · pinned (tap to unpin)' : ''}</span>
+      ${blocked ? `<span class="bw">${esc(blocked)}</span>` : ''}
+      <span class="lay">${p.groups.map(g => `<span class="grp"><span class="lab">${esc(g.spec)}</span><span class="ex">${g.slots.map(sl => sl.s === 'joker' ? tile('J', 'sm') : tile(sl.t, 'sm' + (sl.s === 'miss' ? ' miss' : ''))).join('')}</span></span>`).join('')}</span>
+    </button>`;
 }
 function helperHTML(v) {
   if (v.ph !== 'charleston' && v.ph !== 'play') return '';
   if (v.se[v.me].d) return '<div class="help"><div class="hh"><b>Helper</b><span>Your hand is dead this round, so no hand can be completed. Discard freely and watch the others.</span></div></div>';
-  const { plans, spare } = suggestions(v);
+  const { plans, spare, alt } = suggestions(v);
   if (!plans.length) return '<div class="help"><div class="hh"><b>Helper</b><span>None of the card’s hands can still be made with these tiles and exposures.</span></div></div>';
   const ch = v.ph === 'charleston';
-  const cards = plans.map(({ r, p }) => {
-    const h = r.inst.hand, d = p.missing;
-    return `<button class="sug ${pinned === h.id ? 'pin' : ''}" data-pin="${h.id}" aria-pressed="${pinned === h.id}">
-      <span class="top"><b>${esc(h.text)}</b><span class="nt">${h.conc ? 'C' : 'X'}${h.val}</span><span class="aw">${d === 0 ? 'Ready!' : `Need ${d} more`}</span></span>
-      <span class="nt">${esc(h.note)}${h.conc ? ' · keep it concealed: don’t call discards' : ''}${pinned === h.id ? ' · pinned' : ''}</span>
-      <span class="lay">${p.groups.map(g => `<span class="grp"><span class="lab">${esc(g.spec)}</span><span class="ex">${g.slots.map(sl => sl.s === 'joker' ? tile('J', 'sm') : tile(sl.t, 'sm' + (sl.s === 'miss' ? ' miss' : ''))).join('')}</span></span>`).join('')}</span>
-    </button>`;
-  }).join('');
+  const names = ts => ts.map(t => MJ.tileName(t)).join(' and ');
+  let cards = plans.map(x => sugCard(x)).join('');
+  if (alt && !alt.none) cards += sugCard(alt, `<span class="kp">If you keep ${esc(names(alt.keep))}:</span>`, 'alt');
+  const altNone = alt && alt.none ? `<div class="tip"><span style="color:#b9d3cb">No hand on the card can use ${esc(names(alt.keep))} with the rest of your tiles, so ${alt.keep.length > 1 ? 'they’re' : 'it’s'} safe to ${ch ? 'pass' : 'discard'}.</span></div>` : '';
   const show = spare.slice(0, ch ? 3 : 4);
   const tipLabel = ch ? 'Good tiles to pass:' : 'Good to discard:';
-  const tip = show.length ? `<div class="tip"><b>${tipLabel}</b>${show.map(t => tile(t, 'sm')).join('')}<span style="color:#b9d3cb">${ch ? 'they don’t fit the hands above.' : 'your top hand doesn’t use them.'}</span></div>`
+  const anyPossible = plans.some(x => !x.blocked);
+  const tip = !anyPossible ? `<div class="tip"><span style="color:#b9d3cb">No hand on the card fits your face-up sets any more, so any tile is fine to ${ch ? 'pass' : 'discard'}.</span></div>`
+    : show.length ? `<div class="tip"><b>${tipLabel}</b>${show.map(t => tile(t, 'sm')).join('')}<span style="color:#b9d3cb">${ch ? 'they don’t fit the hands above.' : 'your top hand doesn’t use them.'}</span></div>`
     : `<div class="tip"><b>${tipLabel}</b><span style="color:#b9d3cb">every tile fits your top hand. Discard the one you’re least likely to complete.</span></div>`;
   return `<div class="help" aria-label="Helper">
-    <div class="hh"><b>Hands to aim for</b><span>Faded tiles are the ones you still need. Tap a hand to pin it as your target.</span></div>
-    <div class="sugs">${cards}</div>${tip}</div>`;
+    <div class="hh"><b>Hands to aim for</b><span>Faded tiles are the ones you still need. Tap a hand to pin it as your target. Tap a tile in your rack to see a hand that uses it.</span></div>
+    <div class="sugs">${cards}</div>${altNone}${tip}</div>`;
 }
 
 // clicks on table

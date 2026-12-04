@@ -462,7 +462,7 @@ const MJ = (() => {
   }
 
   return {
-    CARD, INSTANCES, SEAT_WIND, plan, CLAIM_MS, buildWall, sortTiles, matchWin, ranked, closestHands, callSizes, canWinWith,
+    CARD, INSTANCES, SEAT_WIND, plan, expFits, CLAIM_MS, buildWall, sortTiles, matchWin, ranked, closestHands, callSizes, canWinWith,
     newMatch, startHand, nextHand, act, maybeResolve, aiAction, visibleCounts, tileName, removeOne, countOf, CH_DIRS,
   };
 })();

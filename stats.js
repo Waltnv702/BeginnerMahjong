@@ -110,6 +110,7 @@
     const avg = Math.round((g.net / g.hands) * 10) / 10;
     const tile = (val, lab, cls = '') => `<div class="tile ${cls}"><b>${esc(val)}</b><span>${esc(lab)}</span></div>`;
     $('stBody').innerHTML = `
+      <p class="headline">You’ve won <b>${esc(g.wins)} of ${esc(g.hands)}</b> hand${g.hands === 1 ? '' : 's'} played${group === 'all' ? '' : ' ' + ({ people: 'with other people', computers: 'against computers' })[group]}, across ${esc(g.tables)} table${g.tables === 1 ? '' : 's'}.</p>
       <div class="tiles">
         ${tile(g.hands, 'Hands played')}
         ${tile(g.wins, 'Hands won')}
@@ -129,9 +130,14 @@
   }
   function cardHTML(won) {
     const got = MJ.CARD.filter(h => won[h.id]).length;
-    return `<h3 class="st-h">2026 card: ${got} of ${MJ.CARD.length} hands won</h3>
+    const list = MJ.CARD.filter(h => won[h.id]);
+    return `<h3 class="st-h">Card collection</h3>
+      <p class="fh" style="margin:0 0 8px">A goal to work toward: win with each of the ${MJ.CARD.length} different hand patterns on the 2026 card. You’ve won with <b>${got}</b> of them so far.</p>
       <div class="prog" aria-hidden="true"><i style="width:${(got / MJ.CARD.length) * 100}%"></i></div>
-      <div class="cardp">${MJ.CARD.map(h => `<div class="${won[h.id] ? 'got' : ''}"><span>${esc(h.text)}</span><span>${won[h.id] ? '✓ ' + won[h.id] + '×' : 'not yet'}</span></div>`).join('')}</div>`;
+      ${list.length ? `<div class="cardp">${list.map(h => `<div class="got"><span>${esc(h.text)}</span><span>✓ won ${won[h.id]}×</span></div>`).join('')}</div>` : ''}
+      <details class="cardall"><summary>Show all ${MJ.CARD.length} card patterns</summary>
+        <div class="cardp">${MJ.CARD.map(h => `<div class="${won[h.id] ? 'got' : ''}"><span>${esc(h.text)}</span><span>${won[h.id] ? '✓ won ' + won[h.id] + '×' : 'not yet'}</span></div>`).join('')}</div>
+      </details>`;
   }
   function recentHTML() {
     const rows = (data && data.recent) || [];
