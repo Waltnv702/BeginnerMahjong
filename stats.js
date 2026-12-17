@@ -75,8 +75,9 @@
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'statsBtn'; b.textContent = 'Your stats';
     b.dataset.tip = 'See your hands, wins and points. Back to the game returns you to this table.';
-    const next = res.querySelector('button[data-a=next]');
-    if (next) { next.parentElement.classList.add('row'); next.parentElement.appendChild(b); }
+    const leave = res.querySelector('button[data-a=leave]'), next = res.querySelector('button[data-a=next]');
+    if (leave) leave.parentElement.insertBefore(b, leave);
+    else if (next) { next.parentElement.classList.add('row'); next.parentElement.appendChild(b); }
     else { const row = document.createElement('div'); row.className = 'row'; row.appendChild(b); res.appendChild(row); }
   }
   document.addEventListener('click', e => { if (e.target.closest('.statsBtn')) openStats(); });

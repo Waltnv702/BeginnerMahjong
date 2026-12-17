@@ -490,7 +490,10 @@ function renderPrompt(v) {
   }
   P.innerHTML = html;
 }
-const nextBtn = () => mode === 'guest' ? '<p style="margin:0;color:var(--mut);font-size:14px">The host deals the next hand.</p>' : '<div><button class="pri" data-a="next" data-tip="Shuffle and deal a new hand. East moves on unless East won.">Deal next hand</button></div>';
+const leaveTip = () => mode === 'host' ? 'Close this table for everyone and go back to the start screen.' : 'Leave this table and go back to the start screen.';
+const nextBtn = () => mode === 'guest'
+  ? `<p style="margin:0;color:var(--mut);font-size:14px">The host deals the next hand.</p><div class="row"><button data-a="leave" data-tip="${leaveTip()}">Leave table</button></div>`
+  : `<div class="row"><button class="pri" data-a="next" data-tip="Shuffle and deal a new hand. East moves on unless East won.">Deal next hand</button><button data-a="leave" data-tip="${leaveTip()}">${mode === 'host' ? 'Close table' : 'Leave table'}</button></div>`;
 
 function renderMe(v) {
   const M = $('me');
@@ -648,6 +651,7 @@ $('gameScr').addEventListener('click', e => {
   else if (a === 'call') { answered = V.disc.length; send({ type: 'call', n: +b.dataset.n }); renderPrompt(V); }
   else if (a === 'nocall') { answered = V.disc.length; send({ type: 'nocall' }); renderPrompt(V); }
   else if (a === 'next') { if (mode !== 'guest') doAct(0, { type: 'next' }); }
+  else if (a === 'leave') { if (mode !== 'guest' && G && G.phase === 'over') LS.del('mj.save'); if (mode === 'host') { if (Date.now() - leaveArm < 3000) { leave(); } else { leaveArm = Date.now(); toast('Press Close table again to end the table for everyone.'); } } else leave(); }
 });
 
 // ---------- card panel ----------
