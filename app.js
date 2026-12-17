@@ -663,7 +663,8 @@ function renderCard() {
     html += `<div class="hd ${d !== undefined ? 'near' : ''}"><span class="p">${esc(h.text)}</span><span class="v">${h.conc ? 'C' : 'X'}${h.val}</span>
       <span class="n">${esc(h.note)}${h.conc ? ' · concealed' : ''}${d !== undefined ? ` · <span class="aw">${d === 0 ? 'ready' : 'need ' + d + ' more'}</span>` : ''}${h.adj ? `<br><span class="a">Adjusted to 14 tiles: ${esc(h.adj)}</span>` : ''}</span></div>`;
   }
-  html += '<p class="hint" style="margin-top:12px">0 = White Dragon (Soap). D = dragon; "matching" means Green with Bams, Red with Craks, Soap with Dots. Jokers fill pungs and bigger sets, never pairs or singles. X hands pay the value from each player (discarder or self-draw pays double); C hands are concealed.</p>';
+  html += '<p class="hint" style="margin-top:12px">0 = White Dragon (Soap), R = Red Dragon, G = Green Dragon. D = any dragon; "matching" means Green with Bams, Red with Craks, Soap with Dots. "In a row" hands can start on any number that fits. Jokers fill pungs and bigger sets, never pairs or singles. X hands pay the value from each player (discarder or self-draw pays double); C hands are concealed.</p>'
+    + '<p class="hint disc">This practice card was written for Beginner Mahjong. It is not the National Mah Jongg League card or any other organization’s card, and Beginner Mahjong is not affiliated with or endorsed by them. For league or tournament play, use the card your group plays with.</p>';
   $('card').innerHTML = html;
 }
 renderCard();

@@ -206,7 +206,7 @@ body:not(.gate) #authScr{display:none}
   <div class="sc" id="startCard">
     <div class="fan" id="fan" aria-hidden="true"></div>
     <h1>American Mah Jongg</h1>
-    <p class="sub">Four seats, the 2026 card, and as many real players as you have. Computers fill the empty chairs.</p>
+    <p class="sub">Four seats, an original practice card, and as many real players as you have. Computers fill the empty chairs.</p>
     <div class="fld"><label for="nm">Your name</label><input id="nm" maxlength="16" autocomplete="nickname" placeholder="e.g. Ruth"></div>
     <div class="fld"><label id="hlab">Real players at the table</label>
       <div class="seg" role="group" aria-labelledby="hlab" id="seg">
@@ -218,6 +218,7 @@ body:not(.gate) #authScr{display:none}
     <div class="or">or join a friend's table</div>
     <div class="join"><input id="codeIn" aria-label="Table code" placeholder="Table code, e.g. mj-k4tq" maxlength="12" style="min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);color:var(--ink)"><button id="joinBtn">Join</button></div>
     <p class="note" id="netNote">Checking online play…</p>
+    <p class="note disc" style="font-size:12.5px">Uses the Beginner Mahjong Practice Card, written for this game. Not affiliated with the National Mah Jongg League.</p>
   </div>
   <div class="sc hide" id="lobbyCard">
     <h1 style="font-size:30px;text-align:center" id="lobT">Your table is open</h1>
@@ -322,7 +323,7 @@ button.big{min-height:52px;font-size:18px;padding:0 24px}
   <aside class="side" id="side">
     <div><h3>Scores</h3><div class="sco" id="sco"></div></div>
     <div><h3>Table talk</h3><ol class="lg" id="lg"></ol></div>
-    <div id="cardWrap"><h3>2026 card</h3><p class="hint" id="cardHint">Turn on Helper beside your rack to highlight the hands you're closest to.</p><div id="card"></div></div>
+    <div id="cardWrap"><h3>Beginner Mahjong Practice Card</h3><p class="hint" id="cardHint">Turn on Helper beside your rack to highlight the hands you're closest to.</p><div id="card"></div></div>
   </aside>
 </section>
 <div class="toast hide" id="toast" role="status"></div>

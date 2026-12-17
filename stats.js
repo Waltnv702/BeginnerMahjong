@@ -25,6 +25,7 @@
       points: Math.max(-1000, Math.min(1000, Number(r.pay && r.pay[me]) || 0)),
       self_drawn: win && r.from === null, fed_winner: r.from === me,
       used_helper: !!LS.get('mj.helper'),
+      card_year: MJ.CARD_VERSION,
     };
     if (win) {
       const h = MJ.CARD[r.hand];
@@ -132,10 +133,10 @@
     const got = MJ.CARD.filter(h => won[h.id]).length;
     const list = MJ.CARD.filter(h => won[h.id]);
     return `<h3 class="st-h">Card collection</h3>
-      <p class="fh" style="margin:0 0 8px">A goal to work toward: win with each of the ${MJ.CARD.length} different hand patterns on the 2026 card. You’ve won with <b>${got}</b> of them so far.</p>
+      <p class="fh" style="margin:0 0 8px">A goal to work toward: win with each of the ${MJ.CARD.length} different hands on the practice card. You’ve won with <b>${got}</b> of them so far.</p>
       <div class="prog" aria-hidden="true"><i style="width:${(got / MJ.CARD.length) * 100}%"></i></div>
       ${list.length ? `<div class="cardp">${list.map(h => `<div class="got"><span>${esc(h.text)}</span><span>✓ won ${won[h.id]}×</span></div>`).join('')}</div>` : ''}
-      <details class="cardall"><summary>Show all ${MJ.CARD.length} card patterns</summary>
+      <details class="cardall"><summary>Show all ${MJ.CARD.length} practice card hands</summary>
         <div class="cardp">${MJ.CARD.map(h => `<div class="${won[h.id] ? 'got' : ''}"><span>${esc(h.text)}</span><span>${won[h.id] ? '✓ won ' + won[h.id] + '×' : 'not yet'}</span></div>`).join('')}</div>
       </details>`;
   }

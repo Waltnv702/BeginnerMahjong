@@ -1,5 +1,7 @@
 # American Mah Jongg (web version)
 
+The game uses its own **Beginner Mahjong Practice Card** (version 1, in `engine.js`): 20 original hands written for this game. It is not the National Mah Jongg League card or any other organization's card, and the game is not affiliated with or endorsed by them.
+
 A static site: no build step and no database tables. Online tables use Supabase Realtime (presence), so anyone with the link can play.
 
 ## 1. Supabase
@@ -37,7 +39,7 @@ Supabase dashboard settings this needs (Authentication):
 - `sb.js`: the shared Supabase client (keeps players signed in)
 - `auth.js`: sign up, log in, password reset and profile
 - `stats.js`: saves finished hands, the table summary and the Stats page
-- `engine.js`: the rules engine, the 2026 card and the computer players
+- `engine.js`: the rules engine, the practice card and the computer players
 - `app.js`: the table, the helper, undo and online play
 - `supabase-room.js`: connects tables through Supabase Realtime
 - `config.js`: the Supabase project URL and public key (Supabase's browser library loads from jsDelivr, pinned to v2.120.0)

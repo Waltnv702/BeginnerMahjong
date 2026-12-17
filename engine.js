@@ -26,33 +26,35 @@ const MJ = (() => {
   })();
   const sortTiles = a => a.slice().sort((x, y) => ORDER[x] - ORDER[y]);
 
-  // ---------- The card (from the 2026 rules card supplied) ----------
-  // Group notation: digits = numbers in a suit variable (trailing a–e),
+  // ---------- The Beginner Mahjong Practice Card (original to this game) ----------
+  // Written for Beginner Mahjong. It is not the National Mah Jongg League card or any other
+  // organization's card. Group notation: digits = numbers in a suit variable (trailing a–e),
   // 0 = White Dragon (Soap), D = dragon (matching the suit variable, or * = any),
-  // F = Flower, N/E/W/S = winds, X with ? = any one wind.
+  // F = Flower, N/E/W/S = winds, R/G = Red/Green Dragon, X with ? = any one wind.
+  const CARD_NAME = 'Beginner Mahjong Practice Card';
+  const CARD_VERSION = 1;
   const H = (cat, text, note, val, groups, suits, o = {}) => ({ cat, text, note, val, groups, suits, ...o });
   const CARD = [
-    H('2026', '222 000 2222 6666', 'Any 2 suits', 25, ['222a', '000', '2222b', '6666c'], [2]),
-    H('2026', '2026 DDD 2222 DDD', 'Any 2 suits, matching dragons', 25, ['2026a', 'DDDa', '2222b', 'DDDb'], [2]),
-    H('2026', 'FFF 2026 222 6666', 'Any 3 suits', 25, ['FFF', '2026a', '222b', '6666c'], [3]),
-    H('2026', '22 00 222 666 NEWS', 'Any 2 suits', 30, ['22a', '00', '222b', '666c', 'NEWS'], [2]),
-    H('2468', '222 444 6666 8888', '1 or 2 suits', 25, ['222a', '444b', '6666c', '8888d'], [1, 2]),
-    H('2468', 'FF 2222 44 66 8888', 'Any 2 suits', 30, ['FF', '2222a', '44b', '66c', '8888d'], [2]),
-    H('2468', 'EE 22 444 666 88 WW', 'East & West only', 30, ['EE', '22a', '444b', '666c', '88d', 'WW'], [1, 2, 3]),
-    H('2468', 'FFF 22 44 666 8888', 'Any 1 suit', 25, ['FFF', '22a', '44a', '666a', '8888a'], [1]),
-    H('13579', '11 333 555 777 999', '1 to 3 suits', 25, ['11a', '333b', '555c', '777d', '999e'], [1, 2, 3], { adj: 'Card prints 9999 (15 tiles)' }),
-    H('13579', 'NN 111 333 5555 SS', 'North & South only', 25, ['NN', '111a', '333b', '5555c', 'SS'], [1, 2, 3]),
-    H('13579', 'FFF 11 33 555 DDDD', 'Any 1 suit, matching dragon', 25, ['FFF', '11a', '33a', '555a', 'DDDDa'], [1]),
-    H('369', 'FFF 333 6666 9999', '2 or 3 suits', 25, ['FFF', '333a', '6666b', '9999c'], [2, 3], { adj: 'Card prints 333 666 9999 (10 tiles)' }),
-    H('369', 'FFF 33 666 99 DDDD', 'Any 3 suits, any dragon', 25, ['FFF', '33a', '666b', '99c', 'DDDD*'], [3]),
-    H('Winds & Dragons', 'NNNN EEE WWW SSSS', 'or NNN EEEE WWWW SSS', 25, [['NNNN', 'EEE', 'WWW', 'SSSS'], ['NNN', 'EEEE', 'WWWW', 'SSS']], [0]),
-    H('Winds & Dragons', 'FFF NNNN FFF DDDD', 'Any wind kong + any dragon kong', 25, ['FFF', 'XXXX?', 'FFF', 'DDDD*'], [0]),
-    H('Quints & Runs', '11111 44444 DDDD', 'Any suits, any dragon', 40, ['11111a', '44444b', 'DDDD*'], [1, 2, 3], { adj: 'Card prints 11111 4444 DDDD (13 tiles)' }),
-    H('Quints & Runs', '1111 22 3333 4444', 'Any 4 consecutive numbers', 40, ['1111a', '22b', '3333c', '4444d'], [1, 2, 3], { run: 5, adj: 'Card prints 1111 22 3333 (10 tiles)' }),
-    H('Quints & Runs', 'FFF 1111 234 5555', 'Any 5 consecutive numbers', 45, ['FFF', '1111a', '234b', '5555c'], [1, 2, 3], { run: 4 }),
-    H('Singles & Pairs', 'NN EE WW SS 1D 1D 1D', '1s in 3 suits, each with its matching dragon', 50, ['NN', 'EE', 'WW', 'SS', '1Da', '1Db', '1Dc'], [3], { conc: true }),
-    H('Singles & Pairs', '22 4 66 88 22 4 66 88', 'Any 2 suits', 50, ['22a', '4a', '66a', '88a', '22b', '4b', '66b', '88b'], [2], { conc: true, dup: true, adj: 'Card prints 2 4 66 88 2 4 66 88 (12 tiles)' }),
-    H('Singles & Pairs', 'FF 2026 2026 2026', 'Any 3 suits', 75, ['FF', '2026a', '2026b', '2026c'], [3], { conc: true, dup: true, adj: 'Card prints FF 2026 2026 (10 tiles)' }),
+    H('Lucky Sevens', 'FF 777 777 7777 DD', '7s in 3 suits, any dragon pair', 25, ['FF', '777a', '777b', '7777c', 'DD*'], [3]),
+    H('Lucky Sevens', 'NEWS 777 777 7777', 'One of each wind, 7s in 3 suits', 25, ['NEWS', '777a', '777b', '7777c'], [3]),
+    H('Evens', '22 44 666 888 FFFF', '1 or 2 suits', 25, ['22a', '44b', '666c', '888d', 'FFFF'], [1, 2]),
+    H('Evens', '2222 4444 66 88 NN', 'Any 2 suits', 30, ['2222a', '4444b', '66c', '88d', 'NN'], [2]),
+    H('Evens', '246 246 8888 DDDD', 'Any 3 suits, any dragon', 30, ['246a', '246b', '8888c', 'DDDD*'], [3]),
+    H('Odds', '135 135 7777 9999', '2 or 3 suits', 25, ['135a', '135b', '7777c', '9999d'], [2, 3]),
+    H('Odds', 'FFFF 1111 33 55 SS', 'Any 1 suit', 30, ['FFFF', '1111a', '33a', '55a', 'SS'], [1]),
+    H('Odds', '11 33 55 777 999 EE', '1 or 2 suits', 25, ['11a', '33b', '55c', '777d', '999e', 'EE'], [1, 2]),
+    H('Threes, Sixes, Nines', '333 666 999 DDDDD', 'Any 1 suit, matching dragon', 40, ['333a', '666a', '999a', 'DDDDDa'], [1]),
+    H('Threes, Sixes, Nines', 'FF 3333 66 9999 WW', 'Any 2 suits', 30, ['FF', '3333a', '66b', '9999c', 'WW'], [2]),
+    H('Runs', '111 222 3333 4444', 'Any 4 numbers in a row, 1 suit', 25, ['111a', '222a', '3333a', '4444a'], [1], { run: 5 }),
+    H('Runs', 'FF 123 456 7777 DD', 'Any 7 numbers in a row, 1 suit, matching dragon', 30, ['FF', '123a', '456a', '7777a', 'DDa'], [1], { run: 2 }),
+    H('Runs', '12345 6789 FF NNN', '1 to 9 in 1 suit', 50, ['12345a', '6789a', 'FF', 'NNN'], [1], { conc: true }),
+    H('Winds & Dragons', 'NN EEE WWW SSSS DD', 'Any dragon pair', 25, ['NN', 'EEE', 'WWW', 'SSSS', 'DD*'], [0]),
+    H('Winds & Dragons', 'RRRR GGGG 0000 FF', 'All three dragons', 30, ['RRRR', 'GGGG', '0000', 'FF'], [0]),
+    H('Quints', 'FFFFF 55555 DDDD', 'Any suit, any dragon', 40, ['FFFFF', '55555a', 'DDDD*'], [1]),
+    H('Quints', '11111 99999 NNNN', '1 or 2 suits, any wind', 45, ['11111a', '99999b', 'XXXX?'], [1, 2]),
+    H('Pairs & Singles', 'NN EE WW SS FF 11 99', '1 or 2 suits', 50, ['NN', 'EE', 'WW', 'SS', 'FF', '11a', '99b'], [1, 2], { conc: true }),
+    H('Pairs & Singles', '11 33 55 77 99 DD FF', 'Any 1 suit, matching dragon', 50, ['11a', '33a', '55a', '77a', '99a', 'DDa', 'FF'], [1], { conc: true }),
+    H('Pairs & Singles', '135 135 135 NEWS F', '3 suits', 60, ['135a', '135b', '135c', 'NEWS', 'F'], [3], { conc: true, dup: true }),
   ];
   CARD.forEach((h, i) => { h.id = i; });
 
@@ -462,7 +464,7 @@ const MJ = (() => {
   }
 
   return {
-    CARD, INSTANCES, SEAT_WIND, plan, expFits, CLAIM_MS, buildWall, sortTiles, matchWin, ranked, closestHands, callSizes, canWinWith,
+    CARD, CARD_NAME, CARD_VERSION, INSTANCES, SEAT_WIND, plan, expFits, CLAIM_MS, buildWall, sortTiles, matchWin, ranked, closestHands, callSizes, canWinWith,
     newMatch, startHand, nextHand, act, maybeResolve, aiAction, visibleCounts, tileName, removeOne, countOf, CH_DIRS,
   };
 })();
