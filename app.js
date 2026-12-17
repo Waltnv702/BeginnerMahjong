@@ -11,17 +11,21 @@ const AI_DELAY = 900, CLAIM_AI_DELAY = 650, TAKEOVER_MS = 20000, SLOW_CLAIM_MS =
 let confirmAsk = null; // {kind, n, at}
 
 // ---------- tiles ----------
+const TN = t => /^[fq][1-4]$/.test(t) ? HK.tileName(t) : MJ.tileName(t);
+const HKV = () => (typeof HK !== 'undefined');
 function face(t) {
+  if (/^f[1-4]$/.test(t)) return `<span class="gl fl">✿<sub>${t[1]}</sub></span><span class="lb">Flower</span>`;
+  if (/^q[1-4]$/.test(t)) return `<span class="gl sea">❋<sub>${t[1]}</sub></span><span class="lb">Season</span>`;
   if (t === 'J') return '<span class="jk">JOKER</span>';
   if (t === 'F') return '<span class="gl fl">✿</span><span class="lb">Flower</span>';
   if (t === 'R') return '<span class="gl red">中</span><span class="lb">Red</span>';
   if (t === 'G') return '<span class="gl grn">發</span><span class="lb">Green</span>';
-  if (t === '0') return '<span class="soap">0</span><span class="lb">Soap</span>';
-  if ('NEWS'.includes(t)) return `<span class="gl wd">${t}</span><span class="lb">${MJ.tileName(t)}</span>`;
+  if (t === '0') return (typeof V !== 'undefined' && isHK(V)) ? '<span class="soap hkw"></span><span class="lb">White</span>' : '<span class="soap">0</span><span class="lb">Soap</span>';
+  if ('NEWS'.includes(t)) return `<span class="gl wd">${t}</span><span class="lb">${TN(t)}</span>`;
   const s = t[0];
   return `<span class="num ${s}">${t[1]}</span><span class="lb ${s}">${{ b: 'Bam', c: 'Crak', d: 'Dot' }[s]}</span>`;
 }
-const tile = (t, cls = '') => /^([bcd][1-9]|[NEWSRGFJ0])$/.test(t) ? `<span class="t ${cls} ${t === 'J' ? 'J' : ''}" title="${MJ.tileName(t)}">${face(t)}</span>` : '';
+const tile = (t, cls = '') => /^([bcd][1-9]|[NEWSRGFJ0]|[fq][1-4])$/.test(t) ? `<span class="t ${cls} ${t === 'J' ? 'J' : ''}" title="${TN(t)}">${face(t)}</span>` : '';
 
 // ---------- toast ----------
 let toastT;
@@ -70,6 +74,10 @@ let answered = null;  // claim I already answered (discard count)
 let helper = !!LS.get('mj.helper');
 let pinned = null;
 let humans = 1;
+let variant = LS.get('mj.variant') === 'hk' ? 'hk' : 'am';
+const E = () => (G && G.variant === 'hk') ? HK : MJ;          // engine for the authoritative game
+const isHK = v => !!v && v.vr === 'hk';                        // what this screen shows
+const GAME_NAME = { am: 'American', hk: 'Chinese (Hong Kong)' };
 const Net = { room: null, r: null, code: null, myPeer: null, hostPeer: null, hostPk: null, hostSt: null, actN: 0, seen: {}, queue: Promise.resolve(), avail: null };
 
 // ---------- start screen ----------
@@ -83,6 +91,15 @@ function setHumans(h) {
   $('goBtn').textContent = h === 1 ? 'Deal me in' : 'Open a table';
 }
 $('seg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setHumans(+b.dataset.h); });
+function setVariant(v) {
+  variant = v === 'hk' ? 'hk' : 'am'; LS.set('mj.variant', variant);
+  for (const b of $('vseg').children) b.setAttribute('aria-pressed', String(b.dataset.v === variant));
+  $('vmix').textContent = variant === 'hk'
+    ? 'Chinese (Hong Kong style): any 4 sets and a pair wins, with bonus points for special hands. No card, no jokers.'
+    : 'American: match a hand on the practice card. Jokers and the Charleston are in play.';
+}
+$('vseg').addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (b) setVariant(b.dataset.v); });
+setVariant(variant);
 const myName = () => ($('nm').value.trim() || 'You').slice(0, 16);
 $('goBtn').addEventListener('click', () => {
   LS.set('mj.name', $('nm').value.trim());
@@ -135,15 +152,15 @@ const aiCtl = s => {
 const newSid = () => (crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)));
 function startSolo() {
   mode = 'solo'; me = 0;
-  G = MJ.newMatch(makeSeats(1)); G.sid = newSid();
-  MJ.startHand(G); changed();
+  G = (variant === 'hk' ? HK : MJ).newMatch(makeSeats(1)); G.sid = newSid();
+  E().startHand(G); changed();
   showGame();
 }
 async function openTable() {
   if (!Net.avail) return toast('Online play isn’t available in this view. Try a solo game.');
   mode = 'host'; me = 0;
   Net.code = 'mj-' + Array.from(crypto.getRandomValues(new Uint8Array(4)), b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
-  G = MJ.newMatch(makeSeats(humans)); G.sid = newSid();
+  G = (variant === 'hk' ? HK : MJ).newMatch(makeSeats(humans)); G.sid = newSid();
   await hostConnect();
   showLobby(); changed();
 }
@@ -263,6 +280,7 @@ function pub() {
     ds: live ? G.disc.map(d => d.t + d.s).join(',') : '',
     cl: G.stage === 'claim' && G.claim ? { t: G.claim.tile, f: G.claim.from, r: Math.max(0, G.claim.until - now) } : null,
     cr: G.ch ? G.ch.round : 0, lg: G.log.slice(), rs: G.result || null, code: Net.code || null, sid: G.sid || null,
+    vr: G.variant === 'hk' ? 'hk' : 'am', bn: live && G.bonus ? G.bonus : null, rw: G.variant === 'hk' && live ? HK.roundWind(G) : null,
   };
 }
 function priv(s) {
@@ -287,13 +305,13 @@ function applyView(st, pv, at) {
 function doAct(s, a) {
   if (!G || !a || typeof a.type !== 'string') return;
   if (a.type === 'pref') { G.seats[s].slow = !!a.slow; if (!a.slow && G.undo && G.undo.seat === s) G.undo = null; return; }
-  if (a.type === 'next') { if (s === 0 && G.phase === 'over') { MJ.nextHand(G); changed(); } return; }
+  if (a.type === 'next') { if (s === 0 && G.phase === 'over') { E().nextHand(G); changed(); } return; }
   if (a.type === 'undo') return undoMove(s);
   const x = G.seats[s], human = x.kind === 'h' && !aiCtl(s);
   if (human && G.undo && G.undo.seat !== s) G.undo = null; // another real player moved: no rewinding their turn
   let snap = null;
   if (human && x.slow && UNDOABLE[a.type]) { const { undo, ...rest } = G; snap = structuredClone(rest); }
-  const err = MJ.act(G, s, a, Date.now());
+  const err = E().act(G, s, a, Date.now());
   if (err) {
     if (s === me && mode !== 'guest') toast(err);
     else { G.err = G.err || {}; G.err[s] = { n: Date.now(), m: err }; }
@@ -302,7 +320,7 @@ function doAct(s, a) {
 }
 const UNDOABLE = { discard: 1, call: 1, nocall: 1, swap: 1, pass: 1 };
 function undoLabel(a) {
-  if (a.type === 'discard') return 'Undo discard (' + MJ.tileName(a.tile) + ')';
+  if (a.type === 'discard') return 'Undo discard (' + TN(a.tile) + ')';
   if (a.type === 'call') return 'Undo ' + ({ 3: 'pung', 4: 'kong', 5: 'quint', 6: 'sextet' }[a.n] || 'set') + ' call';
   if (a.type === 'nocall') return 'Undo pass';
   if (a.type === 'swap') return 'Undo joker swap';
@@ -342,13 +360,13 @@ setInterval(() => {
   const now = Date.now(), before = G.sig;
   let did = false;
   if (G.phase === 'charleston') {
-    if (now - G.stAt > 600) for (let s = 0; s < 4; s++) if (aiCtl(s) && !G.ch.sel[s]) { MJ.act(G, s, MJ.aiAction(G, s), now); did = true; }
+    if (now - G.stAt > 600) for (let s = 0; s < 4; s++) if (aiCtl(s) && !G.ch.sel[s]) { E().act(G, s, E().aiAction(G, s), now); did = true; }
   } else if (G.stage === 'discard') {
-    if (aiCtl(G.turn) && now - G.stAt > AI_DELAY) { const a = MJ.aiAction(G, G.turn); if (a) { MJ.act(G, G.turn, a, now); did = true; } }
+    if (aiCtl(G.turn) && now - G.stAt > AI_DELAY) { const a = E().aiAction(G, G.turn); if (a) { E().act(G, G.turn, a, now); did = true; } }
   } else if (G.stage === 'claim') {
     if (now - G.stAt > CLAIM_AI_DELAY) {
-      for (const s of G.claim.elig) if (aiCtl(s) && G.claim.resp[s] === undefined) { const a = MJ.aiAction(G, s); if (a) { MJ.act(G, s, a, now); did = true; } if (!G.claim) break; }
-      if (G.claim) MJ.maybeResolve(G, now);
+      for (const s of G.claim.elig) if (aiCtl(s) && G.claim.resp[s] === undefined) { const a = E().aiAction(G, s); if (a) { E().act(G, s, a, now); did = true; } if (!G.claim) break; }
+      if (G.claim) E().maybeResolve(G, now);
     }
   }
   if (did || G.sig !== before || [G.phase, G.stage, G.turn, G.disc.length, G.handNo, G.ch ? G.ch.round : 0].join('|') !== before) changed();
@@ -360,7 +378,7 @@ function showGame() { $('startScr').classList.add('hide'); $('gameScr').classLis
 function showStart() { $('startScr').classList.remove('hide'); $('gameScr').classList.add('hide'); $('startCard').classList.remove('hide'); $('lobbyCard').classList.add('hide'); }
 
 function renderLobbyHost() {
-  $('lobT').textContent = 'Your table is open';
+  $('lobT').textContent = `Your ${GAME_NAME[G.variant === 'hk' ? 'hk' : 'am']} table is open`;
   $('lobS').textContent = HOSTED ? 'Send friends the invite link, or have them open this site, enter the code and press Join.' : 'Share this page with your friends (they need to be signed in). They enter this code and press Join.';
   $('lobCopy').classList.toggle('hide', !HOSTED);
   $('lobCode').textContent = Net.code;
@@ -378,16 +396,16 @@ function renderLobbyGuest(msg) {
   $('lobCode').textContent = Net.code;
   $('lobBtns').classList.add('hide');
   if (V && V.ph === 'lobby') {
-    $('lobS').textContent = me >= 0 ? 'You have a seat. Waiting for the host to start.' : 'The table is full, so you are watching.';
+    $('lobS').textContent = (me >= 0 ? 'You have a seat. Waiting for the host to start.' : 'The table is full, so you are watching.') + ` This table plays ${GAME_NAME[isHK(V) ? 'hk' : 'am']} rules.`;
     $('lobSeats').innerHTML = V.se.map((x, i) => `<div class="seat"><b>${esc(x.k === 'ai' ? x.n : x.o && !x.p ? 'Waiting for a friend…' : x.n)}</b><span>${i === me ? 'You' : i === 0 ? 'Host' : x.k === 'ai' ? 'Computer' : x.p ? 'Joined' : 'Open'}</span></div>`).join('');
   } else { $('lobS').textContent = msg || 'Looking for the host…'; $('lobSeats').innerHTML = ''; }
   $('lobNote').textContent = '';
 }
-$('lobStart').addEventListener('click', () => { if (G.seats.some(x => x.kind === 'h' && !x.peer)) return; MJ.startHand(G); changed(); showGame(); });
+$('lobStart').addEventListener('click', () => { if (G.seats.some(x => x.kind === 'h' && !x.peer)) return; E().startHand(G); changed(); showGame(); });
 $('lobFill').addEventListener('click', () => {
   let c = G.seats.filter(x => x.kind === 'ai').length;
   for (const x of G.seats) if (x.kind === 'h' && !x.peer) Object.assign(x, { kind: 'ai', name: COMP[c++] || 'Computer', open: false });
-  MJ.startHand(G); changed(); showGame();
+  E().startHand(G); changed(); showGame();
 });
 function leave() {
   if (Net.r) { try { Net.r.leave(); } catch (e) {} Net.r = null; }
@@ -413,7 +431,8 @@ function renderGame() {
   const seatMe = v.me >= 0 ? v.me : 0;
   $('cCode').textContent = v.code ? 'Table ' + v.code : 'Solo game';
   $('cCode').classList.toggle('hide', false);
-  $('cHand').textContent = `Hand ${v.hn}`;
+  $('cHand').textContent = `${isHK(v) ? 'Chinese' : 'American'} · Hand ${v.hn}${isHK(v) && v.rw ? ' · ' + ({ E: 'East', S: 'South', W: 'West', N: 'North' })[v.rw] + ' round' : ''}`;
+  $('cardBtn').textContent = isHK(v) ? 'Scoring' : 'Card';
   $('cWall').textContent = `${v.wl} tiles in wall`;
   // opponents: left, across, right
   $('opps').innerHTML = [3, 2, 1].map(k => {
@@ -429,6 +448,7 @@ function renderGame() {
       ${tags.length ? `<div class="row" style="gap:4px">${tags.join('')}</div>` : ''}
       ${reveal ? `<div class="exr"><span class="ex">${v.rs.tiles.map(t => tile(t, 'sm')).join('')}</span></div>` : `<div class="backs" aria-label="${x.c} tiles">${'<i class="bk"></i>'.repeat(x.c)}</div>`}
       ${x.x.length ? `<div class="exr">${x.x.map(e => `<span class="ex">${e.map(t => tile(t, 'sm')).join('')}</span>`).join('')}</div>` : ''}
+      ${v.bn && v.bn[s] && v.bn[s].length ? `<div class="exr"><span class="ex bonus" title="Flowers and seasons">${v.bn[s].map(t => tile(t, 'sm')).join('')}</span></div>` : ''}
     </div>`;
   }).join('');
   // discards
@@ -441,6 +461,7 @@ function renderGame() {
 }
 const SETN = { 3: 'Call pung', 4: 'Call kong', 5: 'Call quint', 6: 'Call sextet' };
 const callBtn = (n, tn) => `<button class="pri" data-a="call" data-n="${n}" data-tip="Take the ${tn} and lay it face up with ${n - 1} matching tiles or jokers from your rack (${n} in all). Then you discard.">${SETN[n]}</button>`;
+const hkCallBtn = (o, tn) => `<button class="pri" data-a="call" data-kind="${o.kind}" data-tiles="${o.tiles.join(',')}" data-tip="${o.kind === 'chow' ? `Take the ${tn} to make the run ${o.label.replace('Chow ', '')}. Then you discard.` : o.kind === 'pung' ? `Take the ${tn} to make 3 of a kind. Then you discard.` : `Take the ${tn} to make 4 of a kind; you draw an extra tile, then discard.`}">Call ${esc(o.label.toLowerCase())}</button>`;
 const passBtn = tn => `<button data-a="nocall" data-tip="Let the ${tn} go. Play moves on to the next player.">Pass</button>`;
 setInterval(() => { const el = document.querySelector('#prompt .secs'); if (el) { const l = Math.max(0, Math.ceil((+el.dataset.until - Date.now()) / 1000)); el.textContent = l + 's left'; } }, 250);
 function renderPrompt(v) {
@@ -455,31 +476,43 @@ function renderPrompt(v) {
     const last = v.disc[v.disc.length - 1];
     if (v.sg === 'claim' && v.cl) {
       const mineDiscard = v.cl.f === v.me;
-      const canMJ = v.me >= 0 && !mineDiscard && !x[v.me].d && MJ.canWinWith(pg, v.me, v.cl.t);
-      const sizes = v.me >= 0 && !mineDiscard ? MJ.callSizes(pg, v.me, v.cl.t) : [];
+      const hk = isHK(v);
+      const canMJ = v.me >= 0 && !mineDiscard && !x[v.me].d && (hk ? HK.canWinWith(pg, v.me, v.cl.t) : MJ.canWinWith(pg, v.me, v.cl.t));
+      const hkOpts = hk && v.me >= 0 && !mineDiscard ? HK.callOptions(pg, v.me, v.cl.t, v.cl.f) : [];
+      const sizes = hk ? hkOpts : v.me >= 0 && !mineDiscard ? MJ.callSizes(pg, v.me, v.cl.t) : [];
+      const callBtns = () => hk ? hkOpts.map(o => hkCallBtn(o, TN(v.cl.t))).join('') : sizes.map(n => callBtn(n, TN(v.cl.t))).join('');
       const left = Math.max(0, v.clUntil - Date.now());
       const iAnswered = answered === v.disc.length;
-      const tn = MJ.tileName(v.cl.t);
+      const tn = TN(v.cl.t);
       const ask = confirmAsk && confirmAsk.at === v.disc.length ? confirmAsk : null;
       if (iAnswered || (!canMJ && !sizes.length)) html = `<p>${esc(x[v.cl.f].n)} discarded ${tn}. Waiting for calls…</p>`;
       else if (canMJ) {
         html = `<p class="win">${tn} completes your hand. You can win right now!</p>`;
         if (ask) html += `<p class="sure">Are you sure? ${ask.kind === 'pass' ? 'Passing' : 'Calling a set'} gives up this win.</p>
           <button class="gold big" data-a="cmj" data-tip="Take this tile and win the hand.">Mah Jongg!</button>
-          <button data-a="${ask.kind === 'pass' ? 'nocall' : 'call'}" data-n="${ask.n || ''}" data-ok="1" data-tip="Give up the win and carry on.">${ask.kind === 'pass' ? 'Pass anyway' : 'Call it anyway'}</button>`;
-        else html += `<button class="gold big" data-a="cmj" data-tip="Take this tile and win: with it your 14 tiles match a hand on the card.">Mah Jongg!</button>`
-          + sizes.map(n => callBtn(n, tn)).join('') + passBtn(tn);
+          <button data-a="${ask.kind === 'pass' ? 'nocall' : 'call'}" data-n="${ask.n || ''}" data-kind="${esc(ask.ck || '')}" data-tiles="${esc(ask.ct || '')}" data-ok="1" data-tip="Give up the win and carry on.">${ask.kind === 'pass' ? 'Pass anyway' : 'Call it anyway'}</button>`;
+        else html += `<button class="gold big" data-a="cmj" data-tip="${hk ? 'Take this tile and win: with it you have 4 sets and a pair.' : 'Take this tile and win: with it your 14 tiles match a hand on the card.'}">Mah Jongg!</button>`
+          + callBtns() + passBtn(tn);
       } else {
-        html = `<p>${esc(x[v.cl.f].n)} discarded ${tn}. Want it?</p>` + sizes.map(n => callBtn(n, tn)).join('') + passBtn(tn);
+        html = `<p>${esc(x[v.cl.f].n)} discarded ${tn}. Want it?</p>` + callBtns() + passBtn(tn);
       }
-      if (!iAnswered && helper && (canMJ || sizes.length)) html += `<div class="why">${canMJ ? '<b>Mah Jongg</b> wins the hand with this tile. ' : ''}${sizes.map(n => `<b>${SETN[n]}</b> takes the ${tn} and lays it face up with ${n - 1} of your matching tiles or jokers; then you discard. `).join('')}<b>Pass</b> lets the tile go.</div>`;
+      if (!iAnswered && helper && (canMJ || sizes.length)) html += hk
+        ? `<div class="why">${canMJ ? '<b>Mah Jongg</b> wins the hand with this tile. ' : ''}${hkOpts.some(o => o.kind === 'chow') ? `<b>Chow</b> takes the ${tn} to make a run of 3 in one suit (only from the player on your left). ` : ''}${hkOpts.some(o => o.kind === 'pung') ? `<b>Pung</b> takes it to make 3 of a kind. ` : ''}${hkOpts.some(o => o.kind === 'kong') ? `<b>Kong</b> makes 4 of a kind and gives you an extra tile. ` : ''}Called sets go face up, then you discard. <b>Pass</b> lets the tile go.</div>`
+        : `<div class="why">${canMJ ? '<b>Mah Jongg</b> wins the hand with this tile. ' : ''}${sizes.map(n => `<b>${SETN[n]}</b> takes the ${tn} and lays it face up with ${n - 1} of your matching tiles or jokers; then you discard. `).join('')}<b>Pass</b> lets the tile go.</div>`;
       html += `<div class="timer"><i style="animation-duration:${left}ms"></i></div><span class="secs" data-until="${v.clUntil}"></span>`;
-    } else if (v.tn === v.me) html = `<p>Your turn: ${v.drawn ? `you drew ${MJ.tileName(v.drawn)}. ` : ''}Pick a tile to discard.</p>`;
-    else html = `<p>${esc(x[v.tn].n)} is thinking${last ? ` · last discard ${MJ.tileName(last.t)}` : ''}…</p>`;
+    } else if (v.tn === v.me) html = `<p>Your turn: ${v.drawn ? `you drew ${TN(v.drawn)}. ` : ''}Pick a tile to discard.</p>`;
+    else html = `<p>${esc(x[v.tn].n)} is thinking${last ? ` · last discard ${TN(last.t)}` : ''}…</p>`;
   } else if (v.ph === 'over' && v.rs) {
     const r = v.rs;
     if (r.wall) html = `<div class="res" style="flex:1"><h3>Wall game</h3><p style="margin:0">The tiles ran out before anyone won. No points change hands.</p>${nextBtn()}</div>`;
-    else {
+    else if (r.hk) {
+      const k = r.hk;
+      html = `<div class="res" style="flex:1"><h3>${r.w === v.me ? 'Mah Jongg! You win.' : esc(x[r.w].n) + ' wins'}</h3>
+        <p style="margin:0"><b>${esc(k.title)}</b> · ${k.faan} faan · worth ${k.points}${r.from === null ? ', self-drawn so everyone pays double' : `, on ${esc(x[r.from].n)}'s discard (they pay double)`}.</p>
+        <div class="lay" aria-label="Winning hand: 4 sets and a pair">${(r.groups || []).map(g => `<div class="grp"><span class="lab">${esc(g.l)}${g.e ? '<em>called</em>' : ''}</span><span class="ex">${g.t.map(t => tile(t, 'sm')).join('')}</span></div>`).join('')}</div>
+        <div class="faanl"><b>How it scored</b>${k.items.length ? `<ul>${k.items.map(([n, f]) => `<li><span>${esc(n)}</span><span>${f} faan</span></li>`).join('')}</ul>` : '<p style="margin:4px 0 0">A plain winning hand ("chicken hand"): 0 faan.</p>'}</div>
+        <div class="pays">${r.pay.map((p, i) => `<div>${esc(x[i].n)}<b>${p > 0 ? '+' : ''}${p}</b></div>`).join('')}</div>${nextBtn()}</div>`;
+    } else {
       const h = MJ.CARD[r.hand];
       html = `<div class="res" style="flex:1"><h3>${r.w === v.me ? 'Mah Jongg! You win.' : esc(x[r.w].n) + ' wins'}</h3>
         <p style="margin:0">${esc(h.text)} · ${esc(h.note)} · worth ${h.val}${r.from === null ? ', self-drawn so everyone pays double' : `, on ${esc(x[r.from].n)}'s discard (they pay double)`}.</p>
@@ -508,30 +541,76 @@ function renderMe(v) {
     const gi = got.indexOf(t); if (gi >= 0) { got.splice(gi, 1); cls += ' new'; }
     else if (myTurn && !drawnMarked && v.drawn === t && v.hand.lastIndexOf(t) === i) { cls += ' new'; drawnMarked = true; }
     const clickable = myTurn || ch;
-    return clickable ? `<button class="t ${cls} ${t === 'J' ? 'J' : ''}" data-i="${i}" aria-pressed="${sel.includes(i)}" title="${MJ.tileName(t)}">${face(t)}</button>` : tile(t, cls);
+    return clickable ? `<button class="t ${cls} ${t === 'J' ? 'J' : ''}" data-i="${i}" aria-pressed="${sel.includes(i)}" title="${TN(t)}">${face(t)}</button>` : tile(t, cls);
   }).join('');
   let acts = '';
   if (ch) acts = `<button class="pri" data-a="pass" ${sel.length === 3 ? '' : 'disabled'} data-tip="Send the 3 selected tiles to the player ${(MJ.CH_DIRS[v.cr] || MJ.CH_DIRS[0]).name === 'across' ? 'across from you' : 'on your ' + (MJ.CH_DIRS[v.cr] || MJ.CH_DIRS[0]).name}. You get 3 back.">Pass ${sel.length}/3 ${(MJ.CH_DIRS[v.cr] || MJ.CH_DIRS[0]).name} →</button>${sel.length ? '<button data-a="clear">Clear</button>' : ''}`;
   if (myTurn) {
     const st = sel.length === 1 ? v.hand[sel[0]] : null;
-    const win = !x.d && MJ.canWinWith(pg, v.me);
-    if (win) acts += '<button class="gold big" data-a="mj" data-tip="Declare a win: your 14 tiles match a hand on the card.">Mah Jongg!</button>';
+    const hk = isHK(v);
+    const win = !x.d && (hk ? HK.canWinWith(pg, v.me) : MJ.canWinWith(pg, v.me));
+    if (win) acts += `<button class="gold big" data-a="mj" data-tip="${hk ? 'Declare a win: you have 4 sets and a pair.' : 'Declare a win: your 14 tiles match a hand on the card.'}">Mah Jongg!</button>`;
+    if (hk) for (const k of HK.kongOptions(pg, v.me)) acts += `<button data-a="kong" data-t="${k.tile}" data-tip="Lay down 4 of a kind and draw a replacement tile.">${esc(k.label)}</button>`;
     const ask = confirmAsk && confirmAsk.kind === 'discard' && confirmAsk.at === v.disc.length;
     if (win && ask) acts += `<span class="sure">You already have Mah Jongg. Discarding gives it up.</span><button data-a="discard" data-ok="1" data-tip="Give up the win and discard anyway.">Discard anyway</button>`;
-    else acts += `<button class="pri" data-a="discard" ${st && st !== 'J' ? '' : 'disabled'} data-tip="Put this tile in the middle. Another player may call it.">${st === 'J' ? 'Jokers can’t be discarded' : st ? 'Discard ' + MJ.tileName(st) : 'Select a tile to discard'}</button>`;
+    else acts += `<button class="pri" data-a="discard" ${st && st !== 'J' ? '' : 'disabled'} data-tip="Put this tile in the middle. Another player may call it.">${st === 'J' ? 'Jokers can’t be discarded' : st ? 'Discard ' + TN(st) : 'Select a tile to discard'}</button>`;
     if (st && st !== 'J') {
       for (let o = 0; o < 4; o++) (v.se[o].x || []).forEach((e, idx) => {
-        if (!acts.includes('data-a="swap"') && e.includes('J') && e.find(y => y !== 'J') === st) acts += `<button data-a="swap" data-o="${o}" data-x="${idx}" data-tip="Trade your ${MJ.tileName(st)} for the joker in that face-up set. The joker comes to your rack.">Swap for ${o === v.me ? 'your' : esc(v.se[o].n) + '’s'} joker</button>`;
+        if (!acts.includes('data-a="swap"') && e.includes('J') && e.find(y => y !== 'J') === st) acts += `<button data-a="swap" data-o="${o}" data-x="${idx}" data-tip="Trade your ${TN(st)} for the joker in that face-up set. The joker comes to your rack.">Swap for ${o === v.me ? 'your' : esc(v.se[o].n) + '’s'} joker</button>`;
       });
     }
   }
+  const myBonus = v.bn && v.bn[v.me] && v.bn[v.me].length ? `<div class="exr" aria-label="Your flowers and seasons"><span class="ex bonus">${v.bn[v.me].map(t => tile(t, 'sm')).join('')}</span><span class="fh" style="align-self:center;color:#b9d3cb">Flowers and seasons are set aside automatically; your own number scores a point.</span></div>` : '';
   M.innerHTML = `<div class="meh"><b>${esc(x.n)} (you)</b><span class="tag">${wind(v, v.me)}</span><span class="tag">${v.sc[v.me]} pts</span>${x.d ? '<span class="tag red">Dead hand: you can’t call or win this hand</span>' : ''}${helper && v.undo ? `<button class="hbtn ubtn" data-a="undo" data-tip="Take back your last move. Available until the next player discards.">↶ ${esc(v.undo)}</button>` : ''}${v.ph === 'charleston' || v.ph === 'play' ? `<button class="hbtn${helper && v.undo ? ' nml' : ''}" data-a="helper" aria-pressed="${helper}" data-tip="${helper ? 'Turn off hints and go back to the 8-second call timer.' : 'Show which hands your tiles are closest to, explain the buttons, and give you 25 seconds to call discards.'}">Helper ${helper ? 'on' : 'off'}</button>` : ''}</div>
     ${x.x.length ? `<div class="exr" aria-label="Your exposed sets">${x.x.map(e => `<span class="ex">${e.map(t => tile(t, 'sm')).join('')}</span>`).join('')}</div>` : ''}
+    ${myBonus}
     <div class="hand" role="group" aria-label="Your tiles">${tiles}</div>
     ${acts ? `<div class="acts">${acts}</div>` : ''}
-    ${helper && myTurn ? `<div class="why">${MJ.canWinWith(pg, v.me) && !x.d ? '<b>Mah Jongg</b> declares your win. ' : ''}<b>Discard</b>: pick one tile you don't need and put it in the middle. Jokers can't be discarded. If you hold a tile that matches a joker in a face-up set, select it to get a <b>Swap</b> button.</div>` : ''}
+    ${helper && myTurn && isHK(v) ? `<div class="why">${HK.canWinWith(pg, v.me) ? '<b>Mah Jongg</b> declares your win. ' : ''}<b>Discard</b>: pick one tile you don't need and put it in the middle. Aim for 4 sets (3 of a kind, or 3 in a row in one suit) plus a pair. If you hold 4 of a kind, you can declare a <b>kong</b> for an extra tile.</div>` : ''}
+    ${helper && myTurn && !isHK(v) ? `<div class="why">${MJ.canWinWith(pg, v.me) && !x.d ? '<b>Mah Jongg</b> declares your win. ' : ''}<b>Discard</b>: pick one tile you don't need and put it in the middle. Jokers can't be discarded. If you hold a tile that matches a joker in a face-up set, select it to get a <b>Swap</b> button.</div>` : ''}
     ${helper && ch ? '<div class="why"><b>Charleston</b>: tap 3 tiles you don’t want, then press Pass. Jokers can’t be passed. The helper below suggests good ones.</div>' : ''}
-    ${helper ? helperHTML(v) : ''}`;
+    ${helper ? (isHK(v) ? hkHelperHTML(v) : helperHTML(v)) : ''}`;
+}
+// ---------- Chinese (Hong Kong) helper ----------
+function hkSeen(v) {
+  const c = new Array(34).fill(0);
+  for (const d of v.disc) { const i = HK.idx(d.t); if (i >= 0) c[i]++; }
+  v.se.forEach((x, i) => { if (i !== v.me) (x.x || []).forEach(e => e.forEach(t => { const k = HK.idx(t); if (k >= 0) c[k]++; })); });
+  return c;
+}
+let hkCache = { key: null, html: '' };
+function hkHelperHTML(v) {
+  if (v.ph !== 'play') return '';
+  const key = v.key + '|' + v.disc.length + '|' + v.se.map(x => (x.x || []).length).join();
+  if (hkCache.key === key) return hkCache.html;
+  const exps = (v.se[v.me].x || []).map(tl => ({ tiles: tl }));
+  const a = HK.advise(v.hand, exps, hkSeen(v));
+  const away = a.shanten + 1;
+  let main;
+  if (a.shanten < 0) main = '<b>You have a winning hand.</b> Press Mah Jongg!';
+  else if (a.discards.length) {
+    main = `<b>${away === 1 ? '1 tile' : away + ' tiles'} from a winning hand</b> after a good discard.`;
+  } else if (a.shanten === 0) main = '<b>You’re ready!</b> One more tile wins.';
+  else main = `<b>${away} tiles from a winning hand.</b>`;
+  const disc = a.discards.length ? `<div class="tip"><b>Good to discard:</b>${a.discards.map(d => tile(d.t, 'sm')).join('')}<span style="color:#b9d3cb">${a.discards[0].sh === 0 ? 'any of these leaves you one tile from winning.' : 'these keep the most useful tiles coming.'}</span></div>` : '';
+  const waits = !a.discards.length && a.waits.length ? `<div class="tip"><b>${a.shanten === 0 ? 'Winning tiles:' : 'Tiles that help:'}</b>${a.waits.slice(0, 10).map(w => tile(w.t, 'sm')).join('')}<span style="color:#b9d3cb">${a.waits.reduce((n, w) => n + w.left, 0)} still unseen.</span></div>` : '';
+  // scoring ideas from what's in the rack
+  const all = v.hand.concat(...exps.map(e => e.tiles));
+  const ideas = [];
+  const suitCount = { b: 0, c: 0, d: 0 }; let honors = 0;
+  for (const t of all) { if (/^[bcd]/.test(t)) suitCount[t[0]]++; else if (HK.idx(t) >= 0) honors++; }
+  const [topSuit, topN] = Object.entries(suitCount).sort((p, q) => q[1] - p[1])[0];
+  const otherSuits = Object.values(suitCount).reduce((p, q) => p + q, 0) - topN;
+  if (otherSuits <= 3 && topN >= 7) ideas.push(otherSuits === 0 && honors === 0 ? `Pure one suit (${({ b: 'Bams', c: 'Craks', d: 'Dots' })[topSuit]}): 7 faan` : `Mixed one suit (${({ b: 'Bams', c: 'Craks', d: 'Dots' })[topSuit]} plus honors): 3 faan, if you drop the other suits`);
+  const cnt = {}; for (const t of v.hand) cnt[t] = (cnt[t] || 0) + 1;
+  const pairsUp = Object.values(cnt).filter(n => n >= 2).length + exps.filter(e => e.tiles[0] === e.tiles[1]).length;
+  if (pairsUp >= 4) ideas.push('All pungs (3 of a kind only): 3 faan');
+  const seatW = HK.seatWindOf({ dealer: v.dl }, v.me), roundW = v.rw;
+  for (const [t, why] of [['R', 'Red Dragon'], ['G', 'Green Dragon'], ['0', 'White Dragon'], [seatW, 'your seat wind'], [roundW, 'the round wind']]) if (t && (cnt[t] || 0) >= 2) ideas.push(`A pung of ${why} (${TN(t)}): 1 faan`);
+  const ideaHTML = ideas.length ? `<div class="tip"><b>Scoring chances:</b><span style="color:#b9d3cb">${esc([...new Set(ideas)].slice(0, 3).join(' · '))}</span></div>` : '';
+  const html = `<div class="help" aria-label="Helper"><div class="hh"><b>Helper</b><span>${main}</span></div>${disc}${waits}${ideaHTML}</div>`;
+  hkCache = { key, html };
+  return html;
 }
 // ---------- beginner helper (this player only, computed on this device) ----------
 function myExps(v) { return (v.se[v.me].x || []).map(tl => ({ t: tl.find(y => y !== 'J') || 'J', tiles: tl })); }
@@ -601,7 +680,7 @@ function helperHTML(v) {
   const { plans, spare, alt } = suggestions(v);
   if (!plans.length) return '<div class="help"><div class="hh"><b>Helper</b><span>None of the card’s hands can still be made with these tiles and exposures.</span></div></div>';
   const ch = v.ph === 'charleston';
-  const names = ts => ts.map(t => MJ.tileName(t)).join(' and ');
+  const names = ts => ts.map(t => TN(t)).join(' and ');
   let cards = plans.map(x => sugCard(x)).join('');
   if (alt && !alt.none) cards += sugCard(alt, `<span class="kp">If you keep ${esc(names(alt.keep))}:</span>`, 'alt');
   const altNone = alt && alt.none ? `<div class="tip"><span style="color:#b9d3cb">No hand on the card can use ${esc(names(alt.keep))} with the rest of your tiles, so ${alt.keep.length > 1 ? 'they’re' : 'it’s'} safe to ${ch ? 'pass' : 'discard'}.</span></div>` : '';
@@ -634,9 +713,9 @@ $('gameScr').addEventListener('click', e => {
   if (pb && V) { const id = +pb.dataset.pin; pinned = pinned === id ? null : id; renderMe(V); renderCard(); return; }
   const b = e.target.closest('button[data-a]'); if (!b || !V) return;
   const a = b.dataset.a;
-  const wins = () => { const pg = pseudoG(V); return V.me >= 0 && !V.se[V.me].d && (V.sg === 'claim' && V.cl ? MJ.canWinWith(pg, V.me, V.cl.t) : MJ.canWinWith(pg, V.me)); };
+  const wins = () => { const pg = pseudoG(V), W = isHK(V) ? HK : MJ; return V.me >= 0 && !V.se[V.me].d && (V.sg === 'claim' && V.cl ? W.canWinWith(pg, V.me, V.cl.t) : W.canWinWith(pg, V.me)); };
   if (!b.dataset.ok && (a === 'nocall' || a === 'call' || (a === 'discard' && V.tn === V.me)) && wins()) {
-    confirmAsk = { kind: a === 'nocall' ? 'pass' : a, n: +b.dataset.n || 0, at: V.disc.length };
+    confirmAsk = { kind: a === 'nocall' ? 'pass' : a, n: +b.dataset.n || 0, ck: b.dataset.kind || '', ct: b.dataset.tiles || '', at: V.disc.length };
     renderPrompt(V); renderMe(V); return;
   }
   confirmAsk = null;
@@ -648,7 +727,8 @@ $('gameScr').addEventListener('click', e => {
   else if (a === 'mj') send({ type: 'mj' });
   else if (a === 'swap') { send({ type: 'swap', tile: V.hand[sel[0]], owner: +b.dataset.o, idx: +b.dataset.x }); sel = []; }
   else if (a === 'cmj') { answered = V.disc.length; send({ type: 'mj' }); renderPrompt(V); }
-  else if (a === 'call') { answered = V.disc.length; send({ type: 'call', n: +b.dataset.n }); renderPrompt(V); }
+  else if (a === 'call') { answered = V.disc.length; send(isHK(V) ? { type: 'call', kind: b.dataset.kind, tiles: (b.dataset.tiles || '').split(',').filter(Boolean) } : { type: 'call', n: +b.dataset.n }); renderPrompt(V); }
+  else if (a === 'kong') { sel = []; send({ type: 'kong', tile: b.dataset.t }); }
   else if (a === 'nocall') { answered = V.disc.length; send({ type: 'nocall' }); renderPrompt(V); }
   else if (a === 'next') { if (mode !== 'guest') doAct(0, { type: 'next' }); }
   else if (a === 'leave') { if (mode !== 'guest' && G && G.phase === 'over') LS.del('mj.save'); if (mode === 'host') { if (Date.now() - leaveArm < 3000) { leave(); } else { leaveArm = Date.now(); toast('Press Close table again to end the table for everyone.'); } } else leave(); }
@@ -656,6 +736,15 @@ $('gameScr').addEventListener('click', e => {
 
 // ---------- card panel ----------
 function renderCard() {
+  if (V && isHK(V)) {
+    $('cardWrap').querySelector('h3').textContent = 'Hong Kong scoring (faan)';
+    $('cardHint').textContent = 'Win with 4 sets (3 of a kind or 3 in a row in one suit) plus a pair. No minimum: special hands just score more.';
+    $('card').innerHTML = `<div class="cat">Patterns</div>${HK.SCORING.map(([n, f]) => `<div class="hd"><span class="p" style="white-space:normal;letter-spacing:0;font-family:Inter,sans-serif">${esc(n)}</span><span class="v">${f === HK.LIMIT ? 'Limit' : f}</span></div>`).join('')}
+      <div class="cat">Points by faan</div><div class="hd"><span class="p" style="white-space:normal;letter-spacing:0;font-family:Inter,sans-serif">${HK.POINTS.map((p, i) => `${i}${i === HK.LIMIT ? '+' : ''} faan = ${p}`).join(' · ')}</span></div>
+      <p class="hint" style="margin-top:12px">Chow (a run of 3) only from the player on your left; pung, kong or a winning tile from anyone. A win beats a pung or kong, which beats a chow. Flowers and seasons are set aside when drawn and replaced; your own number (East 1, South 2, West 3, North 4) scores 1 faan. The winner collects the points from each player; the discarder pays double, and everyone pays double on a self-drawn win. Limit hands score ${HK.LIMIT} faan.</p>`;
+    return;
+  }
+  { const h3 = $('cardWrap').querySelector('h3'); if (h3) h3.textContent = 'Beginner Mahjong Practice Card'; }
   let near = new Map();
   const on = helper && V && V.me >= 0 && V.hand.length && (V.ph === 'play' || V.ph === 'charleston') && !V.se[V.me].d;
   if (on) for (const { r } of suggestions(V).plans) near.set(r.inst.hand.id, r.d);

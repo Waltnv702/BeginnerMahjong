@@ -18,16 +18,20 @@
   function rowFor(v) {
     const r = v.rs, me = v.me;
     const vsHumans = v.se.some((x, i) => i !== me && x.k === 'h');
-    if (r.wall) return { session_id: v.sid, hand_no: v.hn, vs_humans: vsHumans, outcome: 'wall', points: 0 };
+    const variant = v.vr === 'hk' ? 'hongkong' : 'american';
+    if (r.wall) return { session_id: v.sid, hand_no: v.hn, vs_humans: vsHumans, outcome: 'wall', points: 0, variant, card_year: variant === 'american' ? MJ.CARD_VERSION : 0 };
     const win = r.w === me;
     const row = {
       session_id: v.sid, hand_no: v.hn, vs_humans: vsHumans, outcome: win ? 'win' : 'loss',
       points: Math.max(-1000, Math.min(1000, Number(r.pay && r.pay[me]) || 0)),
       self_drawn: win && r.from === null, fed_winner: r.from === me,
       used_helper: !!LS.get('mj.helper'),
-      card_year: MJ.CARD_VERSION,
+      card_year: variant === 'american' ? MJ.CARD_VERSION : 0, variant,
     };
-    if (win) {
+    if (win && r.hk) {
+      const k = r.hk;
+      Object.assign(row, { hand_id: Math.min(10, k.faan), hand_text: (k.title + ' (' + k.faan + ' faan)').slice(0, 40), hand_value: Math.min(500, k.points), jokerless: false });
+    } else if (win) {
       const h = MJ.CARD[r.hand];
       const tiles = [].concat(r.tiles || [], ...(r.exps || []));
       Object.assign(row, { hand_id: r.hand, hand_text: h ? h.text : null, hand_value: h ? h.val : 0, jokerless: !tiles.includes('J') });
@@ -83,6 +87,7 @@
   document.addEventListener('click', e => { if (e.target.closest('.statsBtn')) openStats(); });
 
   window.MJ_onView = v => {
+    if (v && v.vr) window.MJ_lastVariant = v.vr;
     if (!sb || !v || v.ph !== 'over' || !v.rs || v.me < 0) return;
     if (A() && A().user()) addStatsButton();
     if (!UUID.test(String(v.sid || '')) || !(v.hn >= 1)) return;
@@ -92,11 +97,14 @@
   };
 
   // ---------- Stats page ----------
-  let data = null, group = 'all';
-  async function openStats() {
+  let data = null, group = 'all', game = (LS.get('mj.variant') === 'hk') ? 'hongkong' : 'american';
+  async function openStats(pick) {
+    if (pick === 'american' || pick === 'hongkong') game = pick;
+    else { const vv = window.MJ_lastVariant; if (vv) game = vv === 'hk' ? 'hongkong' : 'american'; }
+    for (const b of $('stGame').children) b.setAttribute('aria-pressed', String(b.dataset.g === game));
     A().show('avStats');
     $('stBody').innerHTML = '<p class="sub">Loading…</p>'; $('stMsg').textContent = '';
-    const { data: d, error } = await sb.rpc('mj_my_stats');
+    const { data: d, error } = await sb.rpc('mj_my_stats', { p_variant: game });
     if (error) { $('stBody').innerHTML = ''; $('stMsg').textContent = 'Couldn’t load your stats. Check your connection and try again.'; return; }
     data = d; draw();
   }
@@ -105,7 +113,7 @@
     const g = (data && data.groups && data.groups[group]) || null;
     const label = { all: 'any games', people: 'games with other people', computers: 'games against computers' }[group];
     if (!g || !g.hands) {
-      $('stBody').innerHTML = `<p class="sub" style="text-align:left">No finished hands in ${label} yet. Play a hand and your stats start here.</p>` + cardHTML({}) + recentHTML();
+      $('stBody').innerHTML = `<p class="sub" style="text-align:left">No finished ${game === 'american' ? 'American' : 'Chinese'} hands in ${label} yet. Play a hand and your stats start here.</p>` + (game === 'american' ? cardHTML({}) : '') + recentHTML();
       return;
     }
     const rate = Math.round((g.wins / g.hands) * 100);
@@ -127,7 +135,7 @@
       </div>
       <h3 class="st-h">Best hand</h3>
       <p style="margin:0 0 18px">${g.best ? `<b style="font-family:Sora,sans-serif;letter-spacing:.03em">${esc(g.best.hand_text)}</b> · worth ${esc(g.best.hand_value)} · ${esc(new Date(g.best.played_at).toLocaleDateString())}` : '<span style="color:var(--mut)">No wins yet.</span>'}</p>
-      ${cardHTML(g.won || {})}
+      ${game === 'american' ? cardHTML(g.won || {}) : faanHTML(g.won || {})}
       ${recentHTML()}`;
   }
   function cardHTML(won) {
@@ -141,6 +149,11 @@
         <div class="cardp">${MJ.CARD.map(h => `<div class="${won[h.id] ? 'got' : ''}"><span>${esc(h.text)}</span><span>${won[h.id] ? '✓ won ' + won[h.id] + '×' : 'not yet'}</span></div>`).join('')}</div>
       </details>`;
   }
+  function faanHTML(won) {
+    const rows = Object.entries(won).map(([f, n]) => [+f, n]).sort((a, b) => b[0] - a[0]);
+    if (!rows.length) return '';
+    return `<h3 class="st-h">Your wins by faan</h3><div class="cardp">${rows.map(([f, n]) => `<div class="got"><span>${f === 10 ? 'Limit hand (10 faan)' : f + ' faan'}</span><span>${n}×</span></div>`).join('')}</div>`;
+  }
   function recentHTML() {
     const rows = (data && data.recent) || [];
     if (!rows.length) return '';
@@ -150,10 +163,11 @@
       </tbody></table></div>`;
   }
   if (sb) {
-    $('whoStats').addEventListener('click', openStats);
-    $('pfStats').addEventListener('click', openStats);
+    $('whoStats').addEventListener('click', () => openStats());
+    $('pfStats').addEventListener('click', () => openStats());
     $('stBack').addEventListener('click', () => A().back());
     $('stProfile').addEventListener('click', () => $('whoProfile').click());
     $('stSeg').addEventListener('click', e => { const b = e.target.closest('button[data-k]'); if (b) { group = b.dataset.k; draw(); } });
+    $('stGame').addEventListener('click', e => { const b = e.target.closest('button[data-g]'); if (b) openStats(b.dataset.g); });
   }
 }
