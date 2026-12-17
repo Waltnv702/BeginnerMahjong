@@ -89,6 +89,9 @@ body:not(.gate) #authScr{display:none}
 .cardall{margin:0 0 18px}.cardall summary{cursor:pointer;font-weight:600;color:var(--ver);min-height:44px;display:flex;align-items:center}
 .lastt{flex-basis:100%;font-size:13px;color:var(--mut)}
 .tsum{margin:0;font-size:14px;color:var(--mut)}
+.dobf{border:0;padding:0;margin:0;min-width:0}.dobf legend{font-weight:600;font-size:15px;padding:0;margin-bottom:6px}
+.dob{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1.2fr);gap:8px}
+.dob select{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg);color:var(--ink);font-size:16px}
 .who{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:16px}
 .who b{margin-right:auto}
 </style>
@@ -123,7 +126,9 @@ body:not(.gate) #authScr{display:none}
         <div class="fld"><label for="suPw">Password <span class="req">*</span></label><div class="pw"><input id="suPw" type="password" autocomplete="new-password" minlength="8" required aria-describedby="hPw"><button type="button" data-show="suPw">Show</button></div><div class="fh" id="hPw">At least 8 characters.</div><div class="fe" id="ePw"></div></div>
         <div class="fld"><label for="suPw2">Confirm password <span class="req">*</span></label><input id="suPw2" type="password" autocomplete="new-password" required><div class="fe" id="ePw2"></div></div>
       </div>
-      <div class="fld"><label for="suDob">Date of birth <span class="req">*</span></label><input id="suDob" type="date" required aria-describedby="hDob"><div class="fh" id="hDob">You must be 18 or older. It can’t be changed later.</div><div class="fe" id="eDob"></div></div>
+      <fieldset class="fld dobf" aria-describedby="hDob"><legend>Date of birth <span class="req">*</span></legend>
+        <div class="dob"><select id="suDobM" aria-label="Birth month" autocomplete="bday-month"></select><select id="suDobD" aria-label="Birth day" autocomplete="bday-day"></select><select id="suDobY" aria-label="Birth year" autocomplete="bday-year"></select></div>
+        <input type="hidden" id="suDob"><div class="fh" id="hDob">You must be 18 or older. It can’t be changed later.</div><div class="fe" id="eDob"></div></fieldset>
       <div class="two">
         <div class="fld"><label for="suCity">City</label><input id="suCity" autocomplete="address-level2" maxlength="60"></div>
         <div class="fld"><label for="suState">State</label><select id="suState" autocomplete="address-level1"><option value="">Choose (optional)</option><option>Alabama</option><option>Alaska</option><option>Arizona</option><option>Arkansas</option><option>California</option><option>Colorado</option><option>Connecticut</option><option>Delaware</option><option>District of Columbia</option><option>Florida</option><option>Georgia</option><option>Hawaii</option><option>Idaho</option><option>Illinois</option><option>Indiana</option><option>Iowa</option><option>Kansas</option><option>Kentucky</option><option>Louisiana</option><option>Maine</option><option>Maryland</option><option>Massachusetts</option><option>Michigan</option><option>Minnesota</option><option>Mississippi</option><option>Missouri</option><option>Montana</option><option>Nebraska</option><option>Nevada</option><option>New Hampshire</option><option>New Jersey</option><option>New Mexico</option><option>New York</option><option>North Carolina</option><option>North Dakota</option><option>Ohio</option><option>Oklahoma</option><option>Oregon</option><option>Pennsylvania</option><option>Rhode Island</option><option>South Carolina</option><option>South Dakota</option><option>Tennessee</option><option>Texas</option><option>Utah</option><option>Vermont</option><option>Virginia</option><option>Washington</option><option>West Virginia</option><option>Wisconsin</option><option>Wyoming</option><option>Outside the US</option></select></div>

@@ -19,8 +19,24 @@
   // ---------- age ----------
   const adultCutoff = () => { const d = new Date(); d.setFullYear(d.getFullYear() - 18); return d; };
   const isoLocal = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  $('suDob').max = isoLocal(adultCutoff());
-  $('suDob').min = '1900-01-01';
+  // Date of birth: month / day / year dropdowns (works the same on every phone and browser)
+  {
+    const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    const opt = (v, t) => `<option value="${v}">${t}</option>`;
+    $('suDobM').innerHTML = opt('', 'Month') + MONTHS.map((m, i) => opt(String(i + 1).padStart(2, '0'), m)).join('');
+    $('suDobD').innerHTML = opt('', 'Day') + Array.from({ length: 31 }, (_, i) => opt(String(i + 1).padStart(2, '0'), i + 1)).join('');
+    const top = adultCutoff().getFullYear();
+    let years = opt('', 'Year'); for (let y = top; y >= 1900; y--) years += opt(String(y), y);
+    $('suDobY').innerHTML = years;
+    const sync = () => {
+      const y = $('suDobY').value, m = $('suDobM').value, d = $('suDobD').value;
+      const days = y && m ? new Date(+y, +m, 0).getDate() : 31;
+      for (const o of $('suDobD').options) if (o.value) o.disabled = +o.value > days;
+      $('suDob').value = y && m && d ? (+d <= days ? `${y}-${m}-${d}` : 'bad') : '';
+      fe('eDob');
+    };
+    for (const id of ['suDobM', 'suDobD', 'suDobY']) $(id).addEventListener('change', sync);
+  }
   const isAdult = iso => { if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false; return iso <= isoLocal(adultCutoff()) && iso >= '1900-01-01'; };
 
   // ---------- show/hide password, view links ----------
@@ -141,8 +157,9 @@
     req(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), 'eEmail', 'Enter a valid email address.');
     req(pw.length >= 8, 'ePw', 'Use at least 8 characters.');
     req(pw === pw2, 'ePw2', 'The passwords don’t match.');
-    req(dob, 'eDob', 'Enter your date of birth.');
-    if (dob && !isAdult(dob)) { fe('eDob', 'You must be 18 or older to play.'); bad = true; }
+    req(dob, 'eDob', 'Choose your birth month, day and year.');
+    if (dob === 'bad') { fe('eDob', 'That month doesn’t have that many days. Check the day.'); bad = true; }
+    else if (dob && !isAdult(dob)) { fe('eDob', 'You must be 18 or older to play.'); bad = true; }
     if (bad) { const err = e.target.querySelector('.fe:not(:empty)'); if (err) err.closest('.fld').querySelector('input,select').focus(); return; }
     busy(e.target, true, 'Creating account…');
     const free = await screenFree(screen);
